@@ -7,8 +7,9 @@ PanelWindow {
 
     required property var modelData
 
-    property string fromEra: Theme.activeEra
-    property string toEra: Theme.activeEra
+    property string eraA: Theme.activeEra
+    property string eraB: Theme.activeEra
+    property bool frontIsB: false
     property real wipeProgress: 1.0
 
     property real targetParallaxX: 0.0
@@ -28,10 +29,15 @@ PanelWindow {
     Connections {
         target: Theme
         function onActiveEraChanged(): void {
-            if (Theme.activeEra === wall.toEra) return;
-            wall.fromEra = wall.toEra;
-            wall.toEra = Theme.activeEra;
+            const currentFrontEra = wall.frontIsB ? wall.eraB : wall.eraA;
+            if (Theme.activeEra === currentFrontEra) return;
             wipeAnim.stop();
+            wall.frontIsB = !wall.frontIsB;
+            if (wall.frontIsB) {
+                wall.eraB = Theme.activeEra;
+            } else {
+                wall.eraA = Theme.activeEra;
+            }
             wall.wipeProgress = 0.0;
             wipeAnim.start();
         }
@@ -45,7 +51,6 @@ PanelWindow {
         to: 1.0
         duration: 620
         easing.type: Easing.InOutCubic
-        onFinished: wall.fromEra = wall.toEra
     }
 
     screen: modelData
@@ -343,30 +348,41 @@ PanelWindow {
             }
         }
 
-        // Base (previous) era layer
-        PlanetLayer {
-            anchors.fill: parent
-            era: wall.fromEra
-            offsetX: wall.parallaxX
-            offsetY: wall.parallaxY
-        }
-
-        // Left-to-right clipped slider reveal for the new era (only rendered during wipe)
+        // Layer A
         Item {
-            id: wipeClip
             anchors {
                 top: parent.top
                 bottom: parent.bottom
                 left: parent.left
             }
-            width: Math.round(parent.width * wall.wipeProgress)
+            z: wall.frontIsB ? 0 : 1
+            width: wall.frontIsB ? parent.width : Math.round(parent.width * wall.wipeProgress)
             clip: true
-            visible: wipeAnim.running
 
             PlanetLayer {
                 width: rootStage.width
                 height: rootStage.height
-                era: wall.toEra
+                era: wall.eraA
+                offsetX: wall.parallaxX
+                offsetY: wall.parallaxY
+            }
+        }
+
+        // Layer B
+        Item {
+            anchors {
+                top: parent.top
+                bottom: parent.bottom
+                left: parent.left
+            }
+            z: wall.frontIsB ? 1 : 0
+            width: wall.frontIsB ? Math.round(parent.width * wall.wipeProgress) : parent.width
+            clip: true
+
+            PlanetLayer {
+                width: rootStage.width
+                height: rootStage.height
+                era: wall.eraB
                 offsetX: wall.parallaxX
                 offsetY: wall.parallaxY
             }
