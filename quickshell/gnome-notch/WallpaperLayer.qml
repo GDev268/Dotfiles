@@ -18,36 +18,18 @@ PanelWindow {
     property real smoothMouseX: targetMouseX
     property real smoothMouseY: targetMouseY
     property bool hoveringPlanet: false
-    property real hoverScale: hoveringPlanet ? 1.08 : 1.0
-    property real ringProgress: 0.0
+    property real hoverEnergy: hoveringPlanet ? 1.0 : 0.0
 
     Behavior on smoothMouseX { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
     Behavior on smoothMouseY { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
-    Behavior on hoverScale { NumberAnimation { duration: 220; easing.type: Easing.OutExpo } }
-
-    onHoveringPlanetChanged: {
-        if (hoveringPlanet) {
-            ringAnim.restart();
-        }
-    }
-
-    NumberAnimation {
-        id: ringAnim
-        target: wall
-        property: "ringProgress"
-        from: 0.0
-        to: 1.35
-        duration: 420
-        easing.type: Easing.OutExpo
-        onFinished: wall.ringProgress = 0.0
-    }
+    Behavior on hoverEnergy { NumberAnimation { duration: wall.hoveringPlanet ? 200 : 380; easing.type: Easing.OutExpo } }
 
     function isPointOnPlanetOrChain(px: real, py: real, w: real, h: real): bool {
         if (w <= 0 || h <= 0) return false;
         const R = Math.min(w, h) * 0.275;
         const cx = w * 0.5;
         const cy = h * 0.485;
-        if (Math.hypot(px - cx, py - cy) <= R * 1.08) return true;
+        if (Math.hypot(px - cx, py - cy) <= R * 1.15) return true;
 
         // Check lower-right chain corridor
         const sx = cx + R * 0.35;
@@ -59,7 +41,7 @@ PanelWindow {
         const len2 = dx * dx + dy * dy;
         if (len2 <= 0) return false;
         const t = Math.max(0.0, Math.min(1.0, ((px - sx) * dx + (py - sy) * dy) / len2));
-        return Math.hypot(px - (sx + t * dx), py - (sy + t * dy)) <= 48.0;
+        return Math.hypot(px - (sx + t * dx), py - (sy + t * dy)) <= 70.0;
     }
 
     screen: modelData
@@ -98,12 +80,11 @@ PanelWindow {
 
         ShaderEffect {
             anchors.fill: parent
-            fragmentShader: Qt.resolvedUrl("assets/little_planet_v5.frag.qsb")
+            fragmentShader: Qt.resolvedUrl("assets/little_planet_v6.frag.qsb")
 
             property vector2d uResolution: Qt.vector2d(width, height)
             property vector2d uMouse: Qt.vector2d(wall.smoothMouseX, wall.smoothMouseY)
-            property real uHoverScale: wall.hoverScale
-            property real uRingProgress: wall.ringProgress
+            property real uHoverEnergy: wall.hoverEnergy
             property real uWipe: Theme.wipeProgress
             property real uCurEra: wall.eraIndex(Theme.activeEra)
             property real uPrevEra: wall.eraIndex(Theme.prevEra)

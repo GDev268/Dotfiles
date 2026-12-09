@@ -8,8 +8,7 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     vec2 uResolution;
     vec2 uMouse;
-    float uHoverScale;
-    float uRingProgress;
+    float uHoverEnergy;
     float uWipe;
     float uCurEra;
     float uPrevEra;
@@ -248,12 +247,11 @@ void evalChainDot(vec2 cellCenter, vec2 center, float R, float stepPx, float era
     }
 }
 
-vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx) {
+vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 mousePx) {
     vec3 bg = eraBgColor(era);
 
-    // Rigid fixed screen-space dot grid (1 lookup per pixel — zero wobble)
+    // Rigid fixed screen-space dot grid (1 lookup per pixel — zero watery wobble)
     vec2 cellCenter = (floor(fragPx / stepPx) + 0.5) * stepPx;
-    float baseDotRad = stepPx * 0.30;
 
     vec2 n = (cellCenter - center) / R;
     vec3 dotCol;
@@ -268,35 +266,34 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx) {
         return bg;
     }
 
-    // Precision Aperture: crisp 1-dot concentric accent ring sweeping outward on hover enter
-    if (uRingProgress > 0.01 && uRingProgress < 1.34) {
-        float dist = length(n);
-        float band = (stepPx / R) * 1.15;
-        float ringDist = abs(dist - uRingProgress);
-        if (ringDist < band) {
-            float ringStrength = (1.0 - ringDist / band) * (1.0 - smoothstep(1.05, 1.34, uRingProgress));
-            dotCol = mix(dotCol, eraAccentColor(era), ringStrength * 0.85);
-            dotAlpha = min(0.62, dotAlpha + ringStrength * 0.26);
-        }
+    // Localized circular region expansion under cursor (applies to both planet & chain)
+    float mouseDist = length(cellCenter - mousePx);
+    float regionMask = smoothstep(135.0, 18.0, mouseDist) * uHoverEnergy;
+    float dotRad = stepPx * (0.27 + 0.18 * regionMask);
+
+    if (regionMask > 0.01) {
+        dotCol = mix(dotCol, eraAccentColor(era), regionMask * 0.25);
+        dotAlpha = min(0.62, dotAlpha + regionMask * 0.14);
     }
 
-    float aa = 1.0 - smoothstep(baseDotRad - 0.85, baseDotRad + 0.85, length(fragPx - cellCenter));
-    return mix(bg, dotCol, min(0.56, dotAlpha) * aa);
+    float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, length(fragPx - cellCenter));
+    return mix(bg, dotCol, min(0.62, dotAlpha) * aa);
 }
 
 void main() {
     vec2 uv = qt_TexCoord0;
     vec2 fragPx = uv * uResolution;
+    vec2 mousePx = uMouse * uResolution;
 
     // Crisp +/-15px parallax behind fixed dot grid (matching tomat.dev)
     vec2 parallax = (uMouse - vec2(0.5)) * vec2(-15.0, -10.0);
     vec2 center = vec2(uResolution.x * 0.5, uResolution.y * 0.485) + parallax;
-    float R = min(uResolution.x, uResolution.y) * 0.275 * uHoverScale;
-    float stepPx = max(6.0, floor((min(uResolution.x, uResolution.y) * 0.275) / 42.0 + 0.5));
+    float R = min(uResolution.x, uResolution.y) * 0.275;
+    float stepPx = max(6.0, floor(R / 42.0 + 0.5));
 
     // Phase-locked left-to-right slider wipe
     float era = (uv.x <= uWipe) ? uCurEra : uPrevEra;
-    vec3 col = renderEra(fragPx, era, center, R, stepPx);
+    vec3 col = renderEra(fragPx, era, center, R, stepPx, mousePx);
 
     // Discrete 2px accent hairline along the wipe frontier
     if (uWiping > 0.5) {
