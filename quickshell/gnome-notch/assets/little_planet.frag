@@ -8,7 +8,6 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     vec2 uResolution;
     vec2 uMouse;
-    float uHoverEnergy;
     float uWipe;
     float uCurEra;
     float uPrevEra;
@@ -77,7 +76,6 @@ void evalPlanetDot(vec2 n, float era, out vec3 dotCol, out float dotAlpha) {
             // FUTURE: Metallic Death-Egg paneled sphere
             float eyeDist = length(n - vec2(-0.06, -0.03));
             float portDist = length(n - vec2(0.34, 0.72));
-            float cubeDist = max(abs(n.x - 0.22), abs(n.y + 0.56));
             float angle = atan(n.y + 0.03, n.x + 0.06);
 
             float ringF = fract(eyeDist * 7.5);
@@ -97,9 +95,6 @@ void evalPlanetDot(vec2 n, float era, out vec3 dotCol, out float dotAlpha) {
             } else if (portDist > 0.09 && portDist < 0.22) {
                 dotCol = portDist < 0.15 ? vec3(92.0, 225.0, 198.0) / 255.0 : vec3(136.0, 174.0, 240.0) / 255.0;
                 dotAlpha = (0.24 + diffuse * 0.18) * clockFade;
-            } else if (cubeDist < 0.09) {
-                dotCol = n.y < -0.56 ? vec3(214.0, 236.0, 255.0) / 255.0 : vec3(116.0, 152.0, 226.0) / 255.0;
-                dotAlpha = (0.30 + diffuse * 0.16) * clockFade;
             } else if (ringSeam || spokeSeam) {
                 dotCol = vec3(42.0, 52.0, 92.0) / 255.0;
                 dotAlpha = 0.09 * clockFade;
@@ -247,56 +242,30 @@ void evalChainDot(vec2 cellCenter, vec2 center, float R, float stepPx, float era
     }
 }
 
-vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 mousePx) {
+vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx) {
     vec3 bg = eraBgColor(era);
 
-    // Snap cursor to base grid for zero sub-pixel shimmer
-    vec2 snappedMouse = (floor(mousePx / stepPx) + 0.5) * stepPx;
-    float dFragMouse = length(fragPx - snappedMouse);
-    float lensR = 98.0 * uHoverEnergy;
-    bool inLens = (uHoverEnergy > 0.005 && dFragMouse < lensR);
-
-    float zoom = inLens ? (1.0 + 0.58 * uHoverEnergy) : 1.0;
-    float activeStep = stepPx * zoom;
-
-    vec2 cellCenter = inLens
-        ? snappedMouse + (floor((fragPx - snappedMouse) / activeStep) + 0.5) * activeStep
-        : (floor(fragPx / stepPx) + 0.5) * stepPx;
-
-    vec2 samplePos = inLens
-        ? snappedMouse + (cellCenter - snappedMouse) / zoom
-        : cellCenter;
-
-    float dotRad = activeStep * 0.27;
-    vec2 n = (samplePos - center) / R;
+    vec2 cellCenter = (floor(fragPx / stepPx) + 0.5) * stepPx;
+    float dotRad = stepPx * 0.27;
+    vec2 n = (cellCenter - center) / R;
 
     vec3 dotCol;
     float dotAlpha;
     evalPlanetDot(n, era, dotCol, dotAlpha);
 
     if (dotAlpha <= 0.005) {
-        evalChainDot(samplePos, center, R, stepPx, era, dotCol, dotAlpha);
+        evalChainDot(cellCenter, center, R, stepPx, era, dotCol, dotAlpha);
     }
 
-    vec3 col = bg;
-    if (dotAlpha > 0.005) {
-        float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, length(fragPx - cellCenter));
-        col = mix(bg, dotCol, min(0.56, dotAlpha) * aa);
-    }
+    if (dotAlpha <= 0.005) return bg;
 
-    // Crisp 1.5px mechanical aperture rim on lens perimeter
-    if (uHoverEnergy > 0.005 && lensR > 4.0) {
-        float rimMask = 1.0 - smoothstep(0.6, 1.8, abs(dFragMouse - lensR));
-        col = mix(col, eraAccentColor(era), rimMask * 0.32 * uHoverEnergy);
-    }
-
-    return col;
+    float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, length(fragPx - cellCenter));
+    return mix(bg, dotCol, min(0.56, dotAlpha) * aa);
 }
 
 void main() {
     vec2 uv = qt_TexCoord0;
     vec2 fragPx = uv * uResolution;
-    vec2 mousePx = uMouse * uResolution;
 
     // Crisp +/-15px parallax behind fixed dot grid (matching tomat.dev)
     vec2 parallax = (uMouse - vec2(0.5)) * vec2(-15.0, -10.0);
@@ -306,7 +275,7 @@ void main() {
 
     // Phase-locked left-to-right slider wipe
     float era = (uv.x <= uWipe) ? uCurEra : uPrevEra;
-    vec3 col = renderEra(fragPx, era, center, R, stepPx, mousePx);
+    vec3 col = renderEra(fragPx, era, center, R, stepPx);
 
     // Discrete 2px accent hairline along the wipe frontier
     if (uWiping > 0.5) {
