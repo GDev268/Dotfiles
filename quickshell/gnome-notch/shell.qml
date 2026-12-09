@@ -187,14 +187,14 @@ ShellRoot {
         if (top && top.lastIpcObject && top.lastIpcObject.class) {
             cls = String(top.lastIpcObject.class).toLowerCase();
         }
-        if (cls.match(/code|vscodium|antigravity|alacritty|kitty|wezterm|goland|pycharm|intellij|zed|neovim|nvim/)) {
+        if (cls.match(/code|vscodium|antigravity|alacritty|kitty|wezterm|goland|pycharm|intellij|rustrover|zed|neovim|nvim/)) {
             return "future";
         }
-        if (cls.match(/steam|lutris|heroic|discord|retroarch|es-de/)) {
+        if (cls.match(/steam|gamescope|wine|lutris|heroic|retroarch|es-de|pcsx2|rpcs3|ryujinx|cemu|duckstation|azahar|shadps4|vita3k|xenia|discord|vesktop|spotify|mpv|vlc|obsidian|zathura|okular|evince/)) {
             return "past";
         }
         const hr = workflowClock.date.getHours();
-        if (cls === "" && (hr >= 23 || hr < 6)) {
+        if (hr >= 19 || hr < 6) {
             return "past";
         }
         return "present";
