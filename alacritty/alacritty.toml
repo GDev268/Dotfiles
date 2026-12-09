@@ -1,23 +1,69 @@
 [window]
-opacity = 0.6
+opacity = 0.88
+blur = true
+decorations = "None"
+dynamic_padding = false
+
+[window.padding]
+x = 16
+y = 14
+
+[cursor]
+style = { shape = "Block", blinking = "Off" }
+
+[colors]
+transparent_background_colors = true
+
+[colors.primary]
+background = "#0c0e12"
+foreground = "#e6eaf0"
+
+[colors.cursor]
+text = "#0c0e12"
+cursor = "#e6eaf0"
+
+[colors.selection]
+text = "#0c0e12"
+background = "#e6eaf0"
+
+[colors.normal]
+black = "#151b22"
+red = "#cf5b5b"
+green = "#8fae8b"
+yellow = "#d8b56a"
+blue = "#7f9cc0"
+magenta = "#b48ead"
+cyan = "#7fb4b0"
+white = "#dde4e8"
+
+[colors.bright]
+black = "#3b4450"
+red = "#e07a7a"
+green = "#a8c7a3"
+yellow = "#e5c98a"
+blue = "#9db8d9"
+magenta = "#c9a3c4"
+cyan = "#9bcbc7"
+white = "#f3f6f8"
 
 [font]
-size = 10.0
+size = 11.0
+builtin_box_drawing = true
 
 [font.normal]
-family = "JetBrains Mono"
+family = "JetBrainsMono Nerd Font"
 style = "Regular"
 
 [font.bold]
-family = "JetBrains Mono"
+family = "JetBrainsMono Nerd Font"
 style = "Bold"
 
 [font.italic]
-family = "JetBrains Mono"
+family = "JetBrainsMono Nerd Font"
 style = "Italic"
 
 [font.bold_italic]
-family = "JetBrains Mono"
+family = "JetBrainsMono Nerd Font"
 style = "Bold Italic"
 
 [[keyboard.bindings]]

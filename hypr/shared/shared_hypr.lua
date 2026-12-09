@@ -15,18 +15,18 @@ local function aplicar_configuracoes()
             layout = "dwindle"
         },
         decoration = {
-            rounding = 12,
+            rounding = 40,
             shadow = {
                 enabled = true,
-                range = 25,
-                render_power = 4,
-                color = "rgba(00000040)"
+                range = 5,
+                render_power = 2,
+                color = "rgba(00000000)"
             },
             blur = {
                 enabled = true,
                 size = 5,
-                passes = 3,
-                brightness = 0.8,
+                passes = 10,
+                brightness = 1.0,
                 vibrancy = 0.16
             }
         },
@@ -115,35 +115,43 @@ end
 --- Regista as regras para janelas e camadas do sistema.
 local function configurar_regras()
     hl.window_rule({
-        name = "windowrule-1",
+        name = "atelier-audio",
         float = true,
-        size = { 450, 600 },
-        move = { "((monitor_w*0.7))", "50" },
-        match = { class = "pavucontrol" }
+        size = { 440, 560 },
+        move = { "monitor_w - 460", "monitor_h - 600" },
+        match = { class = "^(pavucontrol|org.pulseaudio.pavucontrol)$" }
     })
 
     hl.window_rule({
-        name = "windowrule-2",
+        name = "atelier-blueman",
         float = true,
-        size = { 450, 600 },
-        move = { "((monitor_w*0.65))", "50" },
-        match = { class = "blueman-manager" }
+        size = { 720, 640 },
+        move = { "monitor_w - 740", "monitor_h - 680" },
+        match = { class = "^(org.gnome.ControlCenter|gnome-control-center)$", title = "^Bluetooth$" }
     })
 
     hl.window_rule({
-        name = "windowrule-3",
+        name = "atelier-network",
         float = true,
-        size = { 450, 600 },
-        move = { "((monitor_w*0.6))", "50" },
+        size = { 500, 600 },
+        move = { "monitor_w - 520", "monitor_h - 640" },
         match = { class = "nm-connection-editor" }
     })
 
     hl.window_rule({
-        name = "windowrule-4",
+        name = "atelier-terminal",
         float = true,
-        size = { 900, 600 },
+        size = { 1000, 650 },
         center = true,
         match = { class = "Alacritty" }
+    })
+
+    hl.window_rule({
+        name = "atelier-pulsemixer",
+        float = true,
+        size = { 600, 450 },
+        move = { "monitor_w - 620", "monitor_h - 490" },
+        match = { title = "^tui_menu$" }
     })
 
     -- CORRIGIDO: opacity agora é uma String em vez de tabela
@@ -154,29 +162,11 @@ local function configurar_regras()
     })
 
     hl.window_rule({
-        name = "windowrule-6",
+        name = "atelier-calendar",
         float = true,
-        size = { 600, 450 },
-        move = { "((monitor_w*0.68))", "((monitor_h*0.50))" },
-        match = { title = "tui_menu" }
-    })
-
-    hl.window_rule({
-        name = "gnome-calendar-scratchpad",
-        float = true,
-        size = { 800, 0 },
-        move = { "((monitor_w*0.30))", "((monitor_h*0.69))" },
-        animation = "slide bottom",
+        size = { 800, 600 },
+        move = { "monitor_w - 820", "monitor_h - 640" },
         match = { class = "^(org.gnome.Calendar)$" }
-    })
-
-    -- CORRIGIDO: move passa expressões válidas em formato de String pura de 2 elementos
-    hl.window_rule({
-        name = "windowrule-7",
-        float = true,
-        size = { 800, 500 },
-        move = { "center", "center" },
-        match = { title = "^(tui_calendar)$" }
     })
 
     hl.layer_rule({
