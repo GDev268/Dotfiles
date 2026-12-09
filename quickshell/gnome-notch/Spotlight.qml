@@ -472,13 +472,20 @@ PanelWindow {
                                         visible: status === Image.Ready
                                     }
 
-                                    Text {
-                                        anchors.centerIn: parent
-                                        visible: appImg.status !== Image.Ready
-                                        text: "󰣆"
-                                        color: Theme.fgSecondary
-                                        font.family: Theme.fontIcon
-                                        font.pixelSize: 16
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 6
+                                        color: Theme.tileBg
+                                        visible: appImg.status !== Image.Ready || appImg.implicitWidth <= 0
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: (modelData.name && modelData.name.length > 0) ? modelData.name.charAt(0).toUpperCase() : "·"
+                                            color: Theme.accent
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 11
+                                            font.weight: Font.Bold
+                                        }
                                     }
                                 }
 

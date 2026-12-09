@@ -86,7 +86,7 @@ PanelWindow {
 
     function openBtop(): void {
         shellState.controlCenterOpen = false;
-        Quickshell.execDetached(["alacritty", "--title", "tui_menu", "-e", "btop"]);
+        Quickshell.execDetached(["alacritty", "--title", "btop", "-e", "btop"]);
     }
 
     function openAudioMixer(): void {
