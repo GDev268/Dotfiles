@@ -173,6 +173,9 @@ ShellRoot {
     onPwMutedChanged: triggerVolumeOsd()
 
     // ==================== WORKFLOW TIME WARP DETECTOR ====================
+    property string activeWindowClass: ""
+    property string activeWindowTitle: ""
+
     SystemClock {
         id: workflowClock
         precision: SystemClock.Minutes
@@ -182,10 +185,14 @@ ShellRoot {
         if (pomoTimer.running) {
             return pomoTimer.mode === "break" ? "past" : "future";
         }
-        const top = Hyprland.activeToplevel;
-        let cls = "";
-        if (top && top.lastIpcObject && top.lastIpcObject.class) {
-            cls = String(top.lastIpcObject.class).toLowerCase();
+        let cls = activeWindowClass;
+        if (!cls) {
+            const top = Hyprland.activeToplevel;
+            if (top && top.lastIpcObject && top.lastIpcObject.class) {
+                cls = String(top.lastIpcObject.class).toLowerCase();
+            } else if (top && top.wayland && top.wayland.appId) {
+                cls = String(top.wayland.appId).toLowerCase();
+            }
         }
         if (cls.match(/code|vscodium|antigravity|alacritty|kitty|wezterm|goland|pycharm|intellij|rustrover|zed|neovim|nvim/)) {
             return "future";
@@ -209,9 +216,23 @@ ShellRoot {
         }
     }
 
+    Component.onCompleted: {
+        Hyprland.refreshToplevels();
+        eraDebounce.restart();
+    }
+
     Connections {
         target: Hyprland
         function onActiveToplevelChanged(): void { eraDebounce.restart(); }
+        function onRawEvent(event): void {
+            if (event.name === "activewindow") {
+                const raw = String(event.data || "");
+                const idx = raw.indexOf(",");
+                root.activeWindowClass = (idx >= 0 ? raw.slice(0, idx) : raw).trim().toLowerCase();
+                root.activeWindowTitle = (idx >= 0 ? raw.slice(idx + 1) : "").trim().toLowerCase();
+                eraDebounce.restart();
+            }
+        }
     }
     Connections {
         target: pomoTimer
