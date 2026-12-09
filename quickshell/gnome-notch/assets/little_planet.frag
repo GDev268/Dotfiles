@@ -266,18 +266,32 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 
         return bg;
     }
 
-    // Localized circular region expansion under cursor (applies to both planet & chain)
-    float mouseDist = length(cellCenter - mousePx);
-    float regionMask = smoothstep(135.0, 18.0, mouseDist) * uHoverEnergy;
-    float dotRad = stepPx * (0.27 + 0.18 * regionMask);
+    // Mechanical 3-step detent hover region snapped to exact dot grid (zero sub-pixel shimmer)
+    vec2 snappedMouse = (floor(mousePx / stepPx) + 0.5) * stepPx;
+    float mouseDist = length(cellCenter - snappedMouse);
 
-    if (regionMask > 0.01) {
-        dotCol = mix(dotCol, eraAccentColor(era), regionMask * 0.25);
-        dotAlpha = min(0.62, dotAlpha + regionMask * 0.14);
+    float dotRad = stepPx * 0.27;
+    if (uHoverEnergy > 0.005) {
+        if (mouseDist < 52.0) {
+            // Core detent: crisp 1.44x aperture step
+            dotRad = stepPx * (0.27 + 0.12 * uHoverEnergy);
+            dotCol = mix(dotCol, eraAccentColor(era), 0.20 * uHoverEnergy);
+            dotAlpha = min(0.64, dotAlpha + 0.16 * uHoverEnergy);
+        } else if (mouseDist < 96.0) {
+            // Mid detent: crisp 1.22x step
+            dotRad = stepPx * (0.27 + 0.06 * uHoverEnergy);
+            dotCol = mix(dotCol, eraAccentColor(era), 0.10 * uHoverEnergy);
+            dotAlpha = min(0.60, dotAlpha + 0.08 * uHoverEnergy);
+        } else if (mouseDist < 110.0) {
+            // Outer 1-dot precision reticle perimeter
+            dotRad = stepPx * (0.27 + 0.03 * uHoverEnergy);
+            dotCol = mix(dotCol, eraAccentColor(era), 0.45 * uHoverEnergy);
+            dotAlpha = min(0.64, dotAlpha + 0.18 * uHoverEnergy);
+        }
     }
 
     float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, length(fragPx - cellCenter));
-    return mix(bg, dotCol, min(0.62, dotAlpha) * aa);
+    return mix(bg, dotCol, min(0.64, dotAlpha) * aa);
 }
 
 void main() {
