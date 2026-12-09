@@ -172,95 +172,45 @@ ShellRoot {
     onPwVolChanged: triggerVolumeOsd()
     onPwMutedChanged: triggerVolumeOsd()
 
-    // ==================== WORKFLOW TIME WARP DETECTOR ====================
-    property string activeWindowClass: ""
-    property string activeWindowTitle: ""
-    property int activeWorkspaceId: 1
-    property int ambientDriftStep: 0
-
-    Timer {
-        id: ambientDriftTimer
-        interval: 300000 // Gentle 5-minute ambient time-drift
-        repeat: true
-        running: true
-        onTriggered: {
-            root.ambientDriftStep = (root.ambientDriftStep + 1) % 3;
-            eraDebounce.restart();
-        }
+    // ==================== SMART HOURLY TIME WARP SCHEDULER ====================
+    SystemClock {
+        id: hourlyClock
+        precision: SystemClock.Hours
+        onDateChanged: root.updateHourlyEra()
     }
 
-    function computeDesiredEra(): string {
+    function smartEraForHour(hr: int): string {
+        // Smart time-of-day weighted rotation — always shifts to a different era each hour
+        if (hr >= 6 && hr < 12) {
+            return (hr % 2 === 0) ? "present" : "past";
+        }
+        if (hr >= 12 && hr < 18) {
+            return (hr % 2 === 0) ? "present" : "future";
+        }
+        if (hr >= 18 && hr < 23) {
+            const seq = ["past", "future", "present"];
+            return seq[hr % 3];
+        }
+        return (hr % 2 === 0) ? "future" : "past";
+    }
+
+    function updateHourlyEra(): void {
         if (pomoTimer.running) {
-            return pomoTimer.mode === "break" ? "past" : "future";
+            Theme.workflowEra = pomoTimer.mode === "break" ? "past" : "future";
+            return;
         }
-        let cls = activeWindowClass;
-        if (!cls) {
-            const top = Hyprland.activeToplevel;
-            if (top && top.lastIpcObject && top.lastIpcObject.class) {
-                cls = String(top.lastIpcObject.class).toLowerCase();
-            } else if (top && top.wayland && top.wayland.appId) {
-                cls = String(top.wayland.appId).toLowerCase();
-            }
-        }
-        if (cls.match(/code|vscodium|antigravity|alacritty|kitty|wezterm|goland|pycharm|intellij|rustrover|zed|neovim|nvim/)) {
-            return "future";
-        }
-        if (cls.match(/steam|gamescope|wine|lutris|heroic|retroarch|es-de|pcsx2|rpcs3|ryujinx|cemu|duckstation|azahar|shadps4|vita3k|xenia|discord|vesktop|spotify|mpv|vlc|obsidian|zathura|okular|evince/)) {
-            return "past";
-        }
-        // Neutral apps / browsers / empty desktop: shift by workspace + ambient drift
-        const eras = ["present", "future", "past"];
-        const wsIdx = Math.max(0, activeWorkspaceId - 1);
-        return eras[(wsIdx + ambientDriftStep) % 3];
-    }
-
-    Timer {
-        id: eraDebounce
-        interval: 280
-        repeat: false
-        onTriggered: {
-            Theme.workflowEra = root.computeDesiredEra();
-        }
+        const hr = hourlyClock.date.getHours();
+        Theme.workflowEra = smartEraForHour(hr);
     }
 
     Component.onCompleted: {
-        Hyprland.refreshToplevels();
-        if (Hyprland.focusedWorkspace) {
-            root.activeWorkspaceId = Hyprland.focusedWorkspace.id;
-        }
-        eraDebounce.restart();
+        updateHourlyEra();
     }
 
     Connections {
-        target: Hyprland
-        function onActiveToplevelChanged(): void { eraDebounce.restart(); }
-        function onFocusedWorkspaceChanged(): void {
-            if (Hyprland.focusedWorkspace) {
-                root.activeWorkspaceId = Hyprland.focusedWorkspace.id;
-            }
-            eraDebounce.restart();
-        }
-        function onRawEvent(event): void {
-            if (event.name === "activewindow") {
-                const raw = String(event.data || "");
-                const idx = raw.indexOf(",");
-                root.activeWindowClass = (idx >= 0 ? raw.slice(0, idx) : raw).trim().toLowerCase();
-                root.activeWindowTitle = (idx >= 0 ? raw.slice(idx + 1) : "").trim().toLowerCase();
-                eraDebounce.restart();
-            } else if (event.name === "workspacev2") {
-                const raw = String(event.data || "");
-                const wsId = parseInt(raw.split(",")[0], 10);
-                if (!isNaN(wsId) && wsId > 0) {
-                    root.activeWorkspaceId = wsId;
-                    eraDebounce.restart();
-                }
-            }
-        }
-    }
-    Connections {
         target: pomoTimer
-        function onRunningChanged(): void { eraDebounce.restart(); }
-        function onModeChanged(): void { eraDebounce.restart(); }
+        function onRunningChanged(): void { root.updateHourlyEra(); }
+        function onModeChanged(): void { root.updateHourlyEra(); }
     }
 
     NotificationService {
