@@ -176,7 +176,7 @@ PanelWindow {
         }
         if (isCommandMode) {
             if (commandText.length > 0) {
-                Quickshell.execDetached(["alacritty", "-e", "bash", "-ic", commandText + "; echo; read -n 1 -s -r -p 'Press any key to close...'"]);
+                Quickshell.execDetached(["systemd-run", "--user", "--scope", "alacritty", "-e", "bash", "-ic", commandText + "; echo; read -n 1 -s -r -p 'Press any key to close...'"]);
                 shellState.spotlightOpen = false;
             }
             return;
@@ -190,7 +190,9 @@ PanelWindow {
             const app = results[selectedIndex];
             recordLaunch(app.id || app.name || "");
             if (app.runInTerminal && app.command && app.command.length > 0) {
-                Quickshell.execDetached(["alacritty", "-e"].concat(app.command));
+                Quickshell.execDetached(["systemd-run", "--user", "--scope", "alacritty", "-e"].concat(app.command));
+            } else if (app.command && app.command.length > 0) {
+                Quickshell.execDetached(["systemd-run", "--user", "--scope"].concat(app.command));
             } else {
                 app.execute();
             }

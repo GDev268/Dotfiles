@@ -76,22 +76,22 @@ PanelWindow {
 
     function openNetworkApp(): void {
         shellState.controlCenterOpen = false;
-        Quickshell.execDetached(["nm-connection-editor"]);
+        Quickshell.execDetached(["systemd-run", "--user", "--scope", "nm-connection-editor"]);
     }
 
     function openBluetoothApp(): void {
         shellState.controlCenterOpen = false;
-        Quickshell.execDetached(["alacritty", "--title", "tui_menu", "-e", "/home/gpc/.cargo/bin/bluetui"]);
+        Quickshell.execDetached(["systemd-run", "--user", "--scope", "alacritty", "--title", "tui_menu", "-e", "/home/gpc/.cargo/bin/bluetui"]);
     }
 
     function openBtop(): void {
         shellState.controlCenterOpen = false;
-        Quickshell.execDetached(["alacritty", "--title", "btop", "-e", "btop"]);
+        Quickshell.execDetached(["systemd-run", "--user", "--scope", "alacritty", "--title", "btop", "-e", "btop"]);
     }
 
     function openAudioMixer(): void {
         shellState.controlCenterOpen = false;
-        Quickshell.execDetached(["alacritty", "--title", "tui_menu", "-e", "/home/gpc/.local/bin/pulsemixer"]);
+        Quickshell.execDetached(["systemd-run", "--user", "--scope", "alacritty", "--title", "tui_menu", "-e", "/home/gpc/.local/bin/pulsemixer"]);
     }
 
     screen: targetScreen
