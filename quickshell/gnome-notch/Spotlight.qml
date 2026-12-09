@@ -457,10 +457,29 @@ PanelWindow {
                                 anchors { fill: parent; leftMargin: 14; rightMargin: 12 }
                                 spacing: 11
 
-                                IconImage {
-                                    implicitSize: 22
-                                    source: modelData.icon ? Quickshell.iconPath(modelData.icon, "application-x-executable") : ""
-                                    asynchronous: true
+                                Item {
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
+
+                                    Image {
+                                        id: appImg
+                                        anchors.fill: parent
+                                        sourceSize: Qt.size(22, 22)
+                                        fillMode: Image.PreserveAspectFit
+                                        smooth: true
+                                        asynchronous: true
+                                        source: modelData.icon ? Quickshell.iconPath(modelData.icon, "application-x-executable") : Quickshell.iconPath("application-x-executable")
+                                        visible: status === Image.Ready
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: appImg.status !== Image.Ready
+                                        text: "󰣆"
+                                        color: Theme.fgSecondary
+                                        font.family: Theme.fontIcon
+                                        font.pixelSize: 16
+                                    }
                                 }
 
                                 ColumnLayout {
