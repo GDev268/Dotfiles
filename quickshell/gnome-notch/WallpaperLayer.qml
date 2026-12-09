@@ -103,8 +103,8 @@ PanelWindow {
                 const era = pLayer.era;
                 const cx = w * 0.5;
                 const cy = h * 0.485;
-                const R = Math.min(w, h) * 0.265;
-                const step = Math.max(7, Math.round(R / 34));
+                const R = Math.min(w, h) * 0.27;
+                const step = Math.max(5, Math.round(R / 44));
 
                 function hashNoise(x, y) {
                     const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
@@ -113,24 +113,25 @@ PanelWindow {
 
                 function smoothPattern(nx, ny) {
                     return 0.5
-                        + 0.26 * Math.sin(nx * 5.2 + ny * 3.1)
-                        + 0.16 * Math.cos(nx * 9.4 - ny * 7.8)
-                        + 0.08 * Math.sin((nx - ny) * 14.0);
+                        + 0.24 * Math.sin(nx * 5.2 + ny * 3.1)
+                        + 0.15 * Math.cos(nx * 9.4 - ny * 7.8)
+                        + 0.08 * Math.sin((nx - ny) * 14.0)
+                        + 0.05 * Math.cos((nx + ny) * 21.0);
                 }
 
                 function drawDot(x, y, rad, fillStyle) {
-                    if (rad < 0.7) return;
+                    if (rad < 0.65) return;
                     ctx.fillStyle = fillStyle;
                     ctx.beginPath();
                     ctx.arc(x, y, rad, 0, Math.PI * 2);
                     ctx.fill();
                 }
 
-                // 1. Subtle dot-matrix chain from lower-right rim to bottom edge (all 3 eras)
-                const chainStartX = cx + R * 0.30;
-                const chainStartY = cy + R * 0.90;
-                const chainEndX = cx + R * 0.88;
-                const chainEndY = h + 12;
+                // 1. Detailed Dot-Matrix Metallic Chain (interlocking face-on & edge-on links)
+                const chainStartX = cx + R * 0.32;
+                const chainStartY = cy + R * 0.89;
+                const chainEndX = cx + R * 0.90;
+                const chainEndY = h + 16;
                 const dxC = chainEndX - chainStartX;
                 const dyC = chainEndY - chainStartY;
                 const chainLen = Math.hypot(dxC, dyC);
@@ -139,194 +140,287 @@ PanelWindow {
                 const px = -uy;
                 const py = ux;
 
-                const chainRGB = era === "past"
-                    ? "196, 162, 112"
-                    : (era === "future" ? "116, 178, 198" : "104, 152, 224");
+                const chainBaseRGB = era === "past"
+                    ? "190, 152, 98"
+                    : (era === "future" ? "118, 168, 224" : "102, 154, 232");
+                const chainHiRGB = era === "past"
+                    ? "236, 206, 154"
+                    : (era === "future" ? "204, 232, 255" : "188, 220, 255");
 
-                const linkSpacing = step * 1.45;
-                let linkIdx = 0;
-                for (let d = 0; d < chainLen; d += linkSpacing) {
-                    const bx = chainStartX + ux * d;
-                    const by = chainStartY + uy * d;
-                    const t = d / chainLen;
-                    const alpha = (0.28 - t * 0.08);
-                    const isWide = (linkIdx % 2 === 0);
+                const linkPitch = step * 2.55;
+                const linkHalfW = step * 1.15;
+                const linkHalfL = step * 1.65;
+                const totalLinks = Math.ceil(chainLen / linkPitch);
 
-                    if (isWide) {
-                        const spread = step * 0.52;
-                        drawDot(bx + px * spread, by + py * spread, step * 0.24, "rgba(" + chainRGB + "," + alpha.toFixed(3) + ")");
-                        drawDot(bx - px * spread, by - py * spread, step * 0.24, "rgba(" + chainRGB + "," + (alpha * 0.78).toFixed(3) + ")");
-                        drawDot(bx, by, step * 0.14, "rgba(" + chainRGB + "," + (alpha * 0.42).toFixed(3) + ")");
+                for (let li = 0; li < totalLinks; li++) {
+                    const centerD = li * linkPitch;
+                    const t = centerD / chainLen;
+                    const fade = Math.max(0.22, 0.44 - t * 0.14);
+                    const lx0 = chainStartX + ux * centerD;
+                    const ly0 = chainStartY + uy * centerD;
+
+                    if (li % 2 === 0) {
+                        // Face-on oval chain link composed of crisp dots around an open center
+                        const ringPts = 12;
+                        for (let k = 0; k < ringPts; k++) {
+                            const a = (k / ringPts) * Math.PI * 2;
+                            const localAlong = Math.cos(a) * linkHalfL;
+                            const localAcross = Math.sin(a) * linkHalfW;
+                            const gx = lx0 + ux * localAlong + px * localAcross;
+                            const gy = ly0 + uy * localAlong + py * localAcross;
+                            const isLit = (localAcross < 0 || localAlong < 0);
+                            const col = isLit ? chainHiRGB : chainBaseRGB;
+                            const dotA = isLit ? fade : fade * 0.62;
+                            drawDot(gx, gy, step * (isLit ? 0.30 : 0.24), "rgba(" + col + "," + dotA.toFixed(3) + ")");
+                        }
                     } else {
-                        drawDot(bx, by, step * 0.27, "rgba(" + chainRGB + "," + (alpha * 0.92).toFixed(3) + ")");
+                        // Edge-on interlocking link (dense spine connecting adjacent ovals)
+                        for (let s = -2; s <= 2; s++) {
+                            const dAlong = s * (step * 0.62);
+                            const gx = lx0 + ux * dAlong;
+                            const gy = ly0 + uy * dAlong;
+                            const isEnd = Math.abs(s) === 2;
+                            drawDot(gx, gy, step * (isEnd ? 0.24 : 0.31), "rgba(" + chainHiRGB + "," + (fade * (isEnd ? 0.65 : 0.95)).toFixed(3) + ")");
+                        }
                     }
-                    linkIdx++;
                 }
 
-                // 2. Future era subtle floating dot-clouds around planet (from Image 1)
-                if (era === "future") {
-                    const clouds = [
-                        { x: -1.12, y: 0.06, rx: 0.26, ry: 0.34 },
-                        { x: -0.78, y: -0.74, rx: 0.22, ry: 0.16 },
-                        { x: 0.66, y: -0.84, rx: 0.28, ry: 0.14 },
-                        { x: 1.18, y: -0.05, rx: 0.18, ry: 0.36 },
-                        { x: 0.52, y: 0.46, rx: 0.32, ry: 0.16 },
-                        { x: -0.34, y: 0.88, rx: 0.26, ry: 0.14 }
-                    ];
-                    const minX = Math.floor((cx - R * 1.45) / step) * step;
-                    const maxX = Math.ceil((cx + R * 1.45) / step) * step;
-                    const minY = Math.floor((cy - R * 1.15) / step) * step;
-                    const maxY = Math.ceil((cy + R * 1.15) / step) * step;
+                // 2. Sculpted Dot-Matrix Clouds (Future = puffy clusters around planet; Past = soft drifting wisps)
+                if (era === "future" || era === "past") {
+                    const clouds = era === "future"
+                        ? [
+                            { x: -1.10, y: 0.04, rx: 0.26, ry: 0.34, puff: true },
+                            { x: -0.78, y: -0.74, rx: 0.23, ry: 0.16, puff: true },
+                            { x: 0.68, y: -0.82, rx: 0.28, ry: 0.14, puff: true },
+                            { x: 1.18, y: -0.04, rx: 0.18, ry: 0.36, puff: true },
+                            { x: 0.56, y: 0.44, rx: 0.32, ry: 0.16, puff: true },
+                            { x: -0.34, y: 0.88, rx: 0.25, ry: 0.14, puff: true }
+                        ]
+                        : [
+                            { x: -1.24, y: -0.22, rx: 0.38, ry: 0.11, puff: false },
+                            { x: 1.20, y: -0.34, rx: 0.34, ry: 0.10, puff: false },
+                            { x: -0.98, y: 0.52, rx: 0.32, ry: 0.10, puff: false },
+                            { x: 1.06, y: 0.36, rx: 0.36, ry: 0.11, puff: false }
+                        ];
+
+                    const minX = Math.floor((cx - R * 1.65) / step) * step;
+                    const maxX = Math.ceil((cx + R * 1.65) / step) * step;
+                    const minY = Math.floor((cy - R * 1.20) / step) * step;
+                    const maxY = Math.ceil((cy + R * 1.20) / step) * step;
 
                     for (let gy = minY; gy <= maxY; gy += step) {
                         for (let gx = minX; gx <= maxX; gx += step) {
                             const nx = (gx - cx) / R;
                             const ny = (gy - cy) / R;
                             const dist = Math.hypot(nx, ny);
-                            if (dist < 0.96) continue;
+                            if (dist < 0.94) continue;
+
                             let density = 0;
+                            let cloudTopShade = 0;
                             for (let i = 0; i < clouds.length; i++) {
                                 const c = clouds[i];
-                                const cd = Math.hypot((nx - c.x) / c.rx, (ny - c.y) / c.ry);
+                                const dx = (nx - c.x) / c.rx;
+                                const dy = (ny - c.y) / c.ry;
+                                const wobble = c.puff ? 0.18 * Math.sin(nx * 11 + ny * 9) : 0.08 * Math.cos(nx * 7);
+                                const cd = Math.hypot(dx, dy) + wobble;
                                 if (cd < 1.0) {
-                                    density = Math.max(density, 1.0 - cd);
+                                    const dVal = 1.0 - cd;
+                                    if (dVal > density) {
+                                        density = dVal;
+                                        cloudTopShade = Math.max(0, 0.5 - dy * 0.5);
+                                    }
                                 }
                             }
                             if (density > 0.12) {
-                                const rad = step * (0.14 + density * 0.20);
-                                const a = 0.06 + density * 0.13;
-                                drawDot(gx, gy, rad, "rgba(196, 214, 238," + a.toFixed(3) + ")");
+                                const rad = step * (0.14 + density * 0.24);
+                                const a = (era === "future" ? 0.08 : 0.05) + density * (era === "future" ? 0.16 : 0.10);
+                                const col = era === "future"
+                                    ? (cloudTopShade > 0.48 ? "226, 238, 255" : "152, 178, 218")
+                                    : "224, 210, 186";
+                                drawDot(gx, gy, rad, "rgba(" + col + "," + a.toFixed(3) + ")");
                             }
                         }
                     }
                 }
 
-                // 3. Main Dot-Matrix Little Planet Sphere
-                const startX = Math.floor((cx - R - step) / step) * step;
-                const endX = Math.ceil((cx + R + step) / step) * step;
-                const startY = Math.floor((cy - R - step) / step) * step;
-                const endY = Math.ceil((cy + R + step) / step) * step;
+                // 3. Main High-Detail Dot-Matrix Little Planet Sphere
+                const startX = Math.floor((cx - R - step * 3) / step) * step;
+                const endX = Math.ceil((cx + R + step * 3) / step) * step;
+                const startY = Math.floor((cy - R - step * 3) / step) * step;
+                const endY = Math.ceil((cy + R + step * 3) / step) * step;
 
-                // Light vector (upper-left studio key light)
-                const lx = -0.48;
-                const ly = -0.52;
-                const lz = 0.706;
+                const lx = -0.52;
+                const ly = -0.54;
+                const lz = 0.662;
 
                 for (let gy = startY; gy <= endY; gy += step) {
                     for (let gx = startX; gx <= endX; gx += step) {
                         const nx = (gx - cx) / R;
                         const ny = (gy - cy) / R;
                         const r2 = nx * nx + ny * ny;
-                        if (r2 > 1.0) continue;
+
+                        // Subtle rim silhouettes (structures/trees protruding slightly past R=1.0)
+                        if (r2 > 1.0) {
+                            if (r2 < 1.14) {
+                                const ang = Math.atan2(ny, nx);
+                                if (era === "future" && ((ang > -2.0 && ang < -1.75) || (ang > -1.2 && ang < -1.05))) {
+                                    drawDot(gx, gy, step * 0.26, "rgba(128, 168, 236, 0.26)");
+                                } else if (era === "present" && ((ang > -1.9 && ang < -1.55) || (ang > 1.0 && ang < 1.25))) {
+                                    drawDot(gx, gy, step * 0.24, "rgba(92, 206, 152, 0.24)");
+                                }
+                            }
+                            continue;
+                        }
 
                         const nz = Math.sqrt(Math.max(0, 1.0 - r2));
                         const diffuse = Math.max(0, nx * lx + ny * ly + nz * lz);
-                        const rim = Math.pow(1.0 - nz, 2.2);
+                        const spec = Math.pow(diffuse, 6.0);
+                        const rim = Math.pow(1.0 - nz, 2.4);
 
-                        // Subtle center attenuation right behind the HomeWidget clock for clean readability
-                        const clockDist = Math.hypot(nx * 0.85, (ny + 0.03) * 1.45);
-                        const clockFade = clockDist < 0.55 ? (0.64 + 0.36 * (clockDist / 0.55)) : 1.0;
+                        // Gentle center fade behind HomeWidget clock for clean readability
+                        const clockDist = Math.hypot(nx * 0.85, (ny + 0.02) * 1.45);
+                        const clockFade = clockDist < 0.56 ? (0.58 + 0.42 * (clockDist / 0.56)) : 1.0;
 
                         let rgb = "140, 160, 200";
                         let weight = 0.25 + diffuse * 0.65;
-                        let alpha = (0.12 + diffuse * 0.24 + rim * 0.08) * clockFade;
+                        let alpha = (0.12 + diffuse * 0.26 + rim * 0.08) * clockFade;
 
                         if (era === "future") {
-                            // Image 1: Metallic Death-Egg paneled sphere with concentric central eye + lower port
-                            const eyeDist = Math.hypot(nx + 0.06, ny + 0.04);
+                            // Image 1: Detailed Death-Egg metallic sphere, concentric eye, lower chain port, cube spire, plate seams
+                            const eyeDist = Math.hypot(nx + 0.06, ny + 0.03);
                             const portDist = Math.hypot(nx - 0.34, ny - 0.72);
-                            const angle = Math.atan2(ny + 0.04, nx + 0.06);
+                            const cubeDist = Math.max(Math.abs(nx - 0.22), Math.abs(ny + 0.56));
+                            const angle = Math.atan2(ny + 0.03, nx + 0.06);
 
-                            const ringSeam = Math.abs((eyeDist * 6.5) % 1.0 - 0.5) > 0.44;
-                            const spokeSeam = eyeDist > 0.34 && Math.abs(((angle + Math.PI) / (Math.PI / 6)) % 1.0 - 0.5) > 0.45;
+                            const ringIdx = Math.floor(eyeDist * 7.5);
+                            const spokeIdx = Math.floor((angle + Math.PI) / (Math.PI / 8));
+                            const ringSeam = Math.abs((eyeDist * 7.5) % 1.0 - 0.5) > 0.43;
+                            const spokeSeam = eyeDist > 0.32 && Math.abs(((angle + Math.PI) / (Math.PI / 8)) % 1.0 - 0.5) > 0.44;
 
-                            if (eyeDist < 0.18) {
-                                // Recessed dark core
-                                rgb = "74, 88, 138";
-                                weight = 0.28 + diffuse * 0.32;
+                            if (eyeDist < 0.16) {
+                                // Deep recessed central core
+                                rgb = "62, 76, 132";
+                                weight = 0.26 + diffuse * 0.30;
                                 alpha = (0.12 + diffuse * 0.14) * clockFade;
-                            } else if (eyeDist < 0.29) {
-                                // Glowing mechanical central ring
+                            } else if (eyeDist < 0.25) {
+                                // Glowing cyan-mint inner ring
                                 rgb = "92, 225, 198";
-                                weight = 0.68 + diffuse * 0.28;
-                                alpha = (0.24 + diffuse * 0.20) * clockFade;
-                            } else if (portDist < 0.20 && portDist > 0.10) {
-                                // Lower-right chain port ring
-                                rgb = "110, 210, 218";
-                                weight = 0.62;
-                                alpha = (0.22 + diffuse * 0.16) * clockFade;
+                                weight = 0.72 + diffuse * 0.25;
+                                alpha = (0.28 + diffuse * 0.18) * clockFade;
+                            } else if (eyeDist < 0.32) {
+                                // Raised metallic bevel ring
+                                rgb = "168, 204, 255";
+                                weight = 0.62 + spec * 0.35;
+                                alpha = (0.22 + diffuse * 0.20) * clockFade;
+                            } else if (portDist < 0.22 && portDist > 0.09) {
+                                // Lower-right chain anchor port
+                                rgb = portDist < 0.15 ? "92, 225, 198" : "136, 174, 240";
+                                weight = 0.64;
+                                alpha = (0.24 + diffuse * 0.18) * clockFade;
+                            } else if (cubeDist < 0.09) {
+                                // Iconic protruding cube structure (upper-right of Image 1)
+                                rgb = ny < -0.56 ? "214, 236, 255" : "116, 152, 226";
+                                weight = 0.76;
+                                alpha = (0.30 + diffuse * 0.16) * clockFade;
                             } else if (ringSeam || spokeSeam) {
-                                // Panel groove lines
-                                rgb = "58, 66, 108";
-                                weight = 0.22;
-                                alpha = 0.10 * clockFade;
+                                // Deep dark hull seams
+                                rgb = "42, 52, 92";
+                                weight = 0.18;
+                                alpha = 0.09 * clockFade;
                             } else {
-                                // Cool cobalt-steel metallic plating
-                                const panelTint = ((Math.floor(eyeDist * 6.5) + Math.floor((angle + Math.PI) / (Math.PI / 6))) % 2 === 0);
-                                rgb = panelTint ? "102, 136, 214" : "86, 114, 188";
-                                weight = 0.36 + diffuse * 0.54;
-                                alpha = (0.14 + diffuse * 0.24 + rim * 0.09) * clockFade;
+                                // Layered cobalt-steel plates with bright upper-left specular sheen
+                                const checker = ((ringIdx + spokeIdx) % 2 === 0);
+                                if (spec > 0.28) {
+                                    rgb = "218, 236, 255";
+                                } else {
+                                    rgb = checker ? "108, 146, 232" : "82, 114, 196";
+                                }
+                                weight = 0.34 + diffuse * 0.56 + spec * 0.24;
+                                alpha = (0.14 + diffuse * 0.24 + spec * 0.14 + rim * 0.09) * clockFade;
                             }
                         } else if (era === "present") {
-                            // Image 2 (simplified, clean): Upper lush green/gold crescent, cobalt sea, crystal glint, lower tech base
+                            // Image 2 (uncluttered essence): Palmtree Panic crown, Quartz crystal, Collision Chaos tower, Stardust ribbon, Metallic lower base
                             const n = smoothPattern(nx, ny);
-                            const crystalDist = Math.hypot((nx + 0.54) * 1.4, (ny - 0.02) * 1.1);
+                            const crystalDist = Math.hypot((nx + 0.50) * 1.45, (ny - 0.02) * 1.15);
+                            const chaosDist = Math.hypot((nx - 0.04) * 1.6, (ny + 0.16) * 1.5);
+                            const speedwayBand = Math.abs((ny - 0.34) - (-nx * 0.28));
 
-                            if (ny < -0.44 + 0.14 * Math.sin(nx * 3.8) + (n - 0.5) * 0.12) {
-                                // Upper Palmtree Panic lush green & warm sand rim
-                                const isRim = ny < -0.62 + 0.08 * Math.cos(nx * 5.0);
-                                rgb = isRim ? "84, 198, 146" : "208, 174, 96";
-                                weight = 0.48 + diffuse * 0.44;
-                                alpha = (0.18 + diffuse * 0.22) * clockFade;
-                            } else if (ny > 0.32 + 0.12 * Math.cos(nx * 4.0)) {
-                                // Lower Metallic Madness / Wacky Workbench clean tech plateau
-                                const techGrid = (Math.abs(nx * 8 % 1) < 0.18 || Math.abs(ny * 8 % 1) < 0.18);
-                                rgb = techGrid ? "158, 140, 218" : "116, 108, 178";
-                                weight = techGrid ? 0.58 : (0.36 + diffuse * 0.40);
-                                alpha = (0.16 + diffuse * 0.20) * clockFade;
-                            } else if (crystalDist < 0.26) {
-                                // Quartz Quadrant crystal highlight
-                                rgb = "102, 224, 240";
-                                weight = 0.64 + diffuse * 0.26;
-                                alpha = (0.22 + diffuse * 0.20) * clockFade;
-                            } else if (nx > 0.46 && ny > -0.22 && ny < 0.38) {
-                                // Right lush island coast
-                                rgb = "88, 192, 138";
-                                weight = 0.46 + diffuse * 0.36;
-                                alpha = (0.16 + diffuse * 0.20) * clockFade;
+                            if (ny < -0.44 + 0.13 * Math.sin(nx * 3.8) + (n - 0.5) * 0.10) {
+                                // Palmtree Panic lush emerald canopy + golden beach rim
+                                const isCanopy = ny < -0.58 + 0.07 * Math.cos(nx * 6.0);
+                                rgb = isCanopy ? "86, 204, 144" : "216, 180, 96";
+                                weight = 0.48 + diffuse * 0.46;
+                                alpha = (0.18 + diffuse * 0.24) * clockFade;
+                            } else if (ny > 0.34 + 0.10 * Math.cos(nx * 4.2)) {
+                                // Metallic Madness / Wacky Workbench lower citadel
+                                const isGear = Math.hypot(nx - 0.46, ny - 0.52) < 0.20;
+                                const techGrid = (Math.abs((nx * 9) % 1) < 0.20 || Math.abs((ny * 9) % 1) < 0.20);
+                                if (isGear) {
+                                    rgb = "136, 224, 134";
+                                } else {
+                                    rgb = techGrid ? "174, 152, 232" : "122, 114, 188";
+                                }
+                                weight = techGrid ? 0.62 : (0.38 + diffuse * 0.42);
+                                alpha = (0.16 + diffuse * 0.22) * clockFade;
+                            } else if (crystalDist < 0.25) {
+                                // Quartz Quadrant crystal cluster
+                                rgb = crystalDist < 0.12 ? "168, 244, 255" : "92, 212, 238";
+                                weight = 0.66 + diffuse * 0.28;
+                                alpha = (0.24 + diffuse * 0.20) * clockFade;
+                            } else if (chaosDist < 0.22) {
+                                // Collision Chaos center floating fortress
+                                rgb = "194, 168, 236";
+                                weight = 0.58 + diffuse * 0.26;
+                                alpha = (0.20 + diffuse * 0.20) * clockFade;
+                            } else if (nx < -0.10 && speedwayBand < 0.065) {
+                                // Stardust Speedway curving golden track
+                                rgb = "224, 188, 96";
+                                weight = 0.60;
+                                alpha = (0.22 + diffuse * 0.18) * clockFade;
+                            } else if (nx > 0.44 && ny > -0.22 && ny < 0.36) {
+                                // Tidal Tempest / lush east island
+                                rgb = n > 0.54 ? "92, 198, 138" : "206, 118, 92";
+                                weight = 0.48 + diffuse * 0.38;
+                                alpha = (0.17 + diffuse * 0.20) * clockFade;
                             } else {
-                                // Deep Sonic CD cobalt ocean
-                                rgb = "59, 158, 255";
-                                weight = 0.30 + diffuse * 0.44;
-                                alpha = (0.13 + diffuse * 0.20 + rim * 0.08) * clockFade;
+                                // Deep Sonic CD cobalt ocean with specular glint
+                                rgb = spec > 0.35 ? "148, 206, 255" : "59, 158, 255";
+                                weight = 0.30 + diffuse * 0.46 + spec * 0.18;
+                                alpha = (0.13 + diffuse * 0.22 + rim * 0.08) * clockFade;
                             }
                         } else {
-                            // Image 3 (Past): Ancient lush green/amber sphere with twin curved upper lakes & organic terraces
-                            const n = smoothPattern(nx * 1.15, ny * 1.15);
-                            const lakeLeft = Math.hypot((nx + 0.26) * 1.35, (ny + 0.28) * 1.9);
-                            const lakeRight = Math.hypot((nx - 0.25) * 1.35, (ny + 0.25) * 1.85);
+                            // Image 3 (Past): Ancient verdant planet with twin upper lakes, organic hills & crater terraces
+                            const n = smoothPattern(nx * 1.25, ny * 1.25);
+                            const lakeLeft = Math.hypot((nx + 0.26) * 1.35, (ny + 0.28) * 1.85);
+                            const lakeRight = Math.hypot((nx - 0.25) * 1.35, (ny + 0.24) * 1.80);
 
-                            if (lakeLeft < 0.24 || lakeRight < 0.22) {
-                                // Twin ancient lakes from Image 3
-                                rgb = "106, 176, 196";
-                                weight = 0.44 + diffuse * 0.32;
+                            if (lakeLeft < 0.23 || lakeRight < 0.21) {
+                                // Twin ancient lakes with bright shoreline ring
+                                const shore = (lakeLeft > 0.17 && lakeLeft < 0.23) || (lakeRight > 0.15 && lakeRight < 0.21);
+                                rgb = shore ? "156, 208, 214" : "94, 166, 192";
+                                weight = shore ? 0.56 : 0.40 + diffuse * 0.30;
                                 alpha = (0.18 + diffuse * 0.18) * clockFade;
-                            } else if (n > 0.62) {
-                                // Warm amber-gold sunlit ancient highlands
-                                rgb = "224, 172, 94";
-                                weight = 0.48 + diffuse * 0.42;
-                                alpha = (0.16 + diffuse * 0.22) * clockFade;
+                            } else if (n > 0.64) {
+                                // Sunlit golden-amber ancient cliffs/plateaus
+                                rgb = "228, 174, 96";
+                                weight = 0.50 + diffuse * 0.44;
+                                alpha = (0.18 + diffuse * 0.22) * clockFade;
+                            } else if (n < 0.34) {
+                                // Deep forest valleys
+                                rgb = "88, 138, 84";
+                                weight = 0.32 + diffuse * 0.36;
+                                alpha = (0.13 + diffuse * 0.18) * clockFade;
                             } else {
                                 // Lush mossy sage-green ancient surface
-                                const j = hashNoise(Math.round(nx * 18), Math.round(ny * 18));
-                                rgb = j > 0.55 ? "132, 184, 114" : "104, 152, 92";
-                                weight = 0.36 + diffuse * 0.48;
-                                alpha = (0.14 + diffuse * 0.22 + rim * 0.07) * clockFade;
+                                const j = hashNoise(Math.round(nx * 24), Math.round(ny * 24));
+                                rgb = j > 0.55 ? "142, 194, 118" : "112, 164, 98";
+                                weight = 0.38 + diffuse * 0.48;
+                                alpha = (0.15 + diffuse * 0.22 + rim * 0.08) * clockFade;
                             }
                         }
 
-                        const dotRadius = step * (0.11 + Math.min(1.0, weight) * 0.24);
-                        drawDot(gx, gy, dotRadius, "rgba(" + rgb + "," + Math.min(0.42, alpha).toFixed(3) + ")");
+                        const dotRadius = step * (0.11 + Math.min(1.0, weight) * 0.26);
+                        drawDot(gx, gy, dotRadius, "rgba(" + rgb + "," + Math.min(0.46, alpha).toFixed(3) + ")");
                     }
                 }
             }
