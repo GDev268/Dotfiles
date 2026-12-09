@@ -7,8 +7,6 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 uResolution;
-    vec2 uMouse;
-    float uHoverEnergy;
     float uWipe;
     float uCurEra;
     float uPrevEra;
@@ -247,88 +245,35 @@ void evalChainDot(vec2 cellCenter, vec2 center, float R, float stepPx, float era
     }
 }
 
-vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 mousePx) {
+vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx) {
     vec3 bg = eraBgColor(era);
 
-    vec2 rel = fragPx - center;
-    vec2 baseCell = floor(rel / stepPx + 0.5);
+    vec2 cellCenter = (floor(fragPx / stepPx) + 0.5) * stepPx;
     float baseDotRad = stepPx * 0.27;
 
-    // Grid-snapped cursor center (clicks cell-to-cell, zero sub-pixel shimmer)
-    vec2 snappedMouse = center + floor((mousePx - center) / stepPx + 0.5) * stepPx;
-    float fragMouseDist = length(fragPx - snappedMouse);
-
-    if (uHoverEnergy <= 0.005 || fragMouseDist > 185.0) {
-        // Fast 1-cell path (~96% of screen / 0% GPU at rest)
-        vec2 restPos = center + baseCell * stepPx;
-        vec3 dotCol;
-        float dotAlpha;
-        evalPlanetDot((restPos - center) / R, era, dotCol, dotAlpha);
-        if (dotAlpha <= 0.005) {
-            evalChainDot(restPos, center, R, stepPx, era, dotCol, dotAlpha);
-        }
-        if (dotAlpha <= 0.005) return bg;
-        float aa = 1.0 - smoothstep(baseDotRad - 0.85, baseDotRad + 0.85, length(fragPx - restPos));
-        return mix(bg, dotCol, min(0.56, dotAlpha) * aa);
+    vec3 dotCol;
+    float dotAlpha;
+    evalPlanetDot((cellCenter - center) / R, era, dotCol, dotAlpha);
+    if (dotAlpha <= 0.005) {
+        evalChainDot(cellCenter, center, R, stepPx, era, dotCol, dotAlpha);
     }
+    if (dotAlpha <= 0.005) return bg;
 
-    // Hover zone: 3x3 neighborhood so pushed dots never clip across cell boundaries
-    vec3 col = bg;
-    for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
-            vec2 cellId = baseCell + vec2(float(dx), float(dy));
-            vec2 restPos = center + cellId * stepPx;
-
-            vec3 dotCol;
-            float dotAlpha;
-            evalPlanetDot((restPos - center) / R, era, dotCol, dotAlpha);
-            if (dotAlpha <= 0.005) {
-                evalChainDot(restPos, center, R, stepPx, era, dotCol, dotAlpha);
-            }
-            if (dotAlpha <= 0.005) continue;
-
-            vec2 toDot = restPos - snappedMouse;
-            float d = length(toDot);
-
-            vec2 dispPos = restPos;
-            float dotRad = baseDotRad;
-
-            if (d <= 52.0) {
-                // Core: crisp mechanical expansion (+55% radius)
-                dotRad = stepPx * (0.27 + 0.15 * uHoverEnergy);
-            } else if (d <= 155.0) {
-                // Surrounding ring: linear push outward along 8 rigid compass rails
-                float push = clamp(1.0 - (d - 52.0) / 103.0, 0.0, 1.0);
-                float ang = atan(toDot.y, toDot.x);
-                float snappedAng = floor(ang / 0.78539816 + 0.5) * 0.78539816;
-                vec2 railDir = vec2(cos(snappedAng), sin(snappedAng));
-                dispPos = restPos + railDir * (push * stepPx * 0.92 * uHoverEnergy);
-            }
-
-            float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, length(fragPx - dispPos));
-            if (aa > 0.005) {
-                col = mix(col, dotCol, min(0.56, dotAlpha) * aa);
-            }
-        }
-    }
-
-    return col;
+    float aa = 1.0 - smoothstep(baseDotRad - 0.85, baseDotRad + 0.85, length(fragPx - cellCenter));
+    return mix(bg, dotCol, min(0.56, dotAlpha) * aa);
 }
 
 void main() {
     vec2 uv = qt_TexCoord0;
     vec2 fragPx = uv * uResolution;
-    vec2 mousePx = uMouse * uResolution;
 
-    // Crisp +/-15px parallax behind fixed dot grid (matching tomat.dev)
-    vec2 parallax = (uMouse - vec2(0.5)) * vec2(-15.0, -10.0);
-    vec2 center = vec2(uResolution.x * 0.5, uResolution.y * 0.485) + parallax;
+    vec2 center = vec2(uResolution.x * 0.5, uResolution.y * 0.485);
     float R = min(uResolution.x, uResolution.y) * 0.275;
     float stepPx = max(6.0, floor(R / 42.0 + 0.5));
 
     // Phase-locked left-to-right slider wipe
     float era = (uv.x <= uWipe) ? uCurEra : uPrevEra;
-    vec3 col = renderEra(fragPx, era, center, R, stepPx, mousePx);
+    vec3 col = renderEra(fragPx, era, center, R, stepPx);
 
     // Discrete 2px accent hairline along the wipe frontier
     if (uWiping > 0.5) {
