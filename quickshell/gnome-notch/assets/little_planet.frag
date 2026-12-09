@@ -250,44 +250,66 @@ void evalChainDot(vec2 cellCenter, vec2 center, float R, float stepPx, float era
 vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 mousePx) {
     vec3 bg = eraBgColor(era);
 
-    // Snap cursor to base grid for zero sub-pixel shimmer
-    vec2 snappedMouse = (floor(mousePx / stepPx) + 0.5) * stepPx;
-    float dFragMouse = length(fragPx - snappedMouse);
-    float lensR = 98.0 * uHoverEnergy;
-    bool inLens = (uHoverEnergy > 0.005 && dFragMouse < lensR);
+    vec2 rel = fragPx - center;
+    vec2 baseCell = floor(rel / stepPx + 0.5);
+    float baseDotRad = stepPx * 0.27;
 
-    float zoom = inLens ? (1.0 + 0.58 * uHoverEnergy) : 1.0;
-    float activeStep = stepPx * zoom;
+    // Grid-snapped cursor center (clicks cell-to-cell, zero sub-pixel shimmer)
+    vec2 snappedMouse = center + floor((mousePx - center) / stepPx + 0.5) * stepPx;
+    float fragMouseDist = length(fragPx - snappedMouse);
 
-    vec2 cellCenter = inLens
-        ? snappedMouse + (floor((fragPx - snappedMouse) / activeStep) + 0.5) * activeStep
-        : (floor(fragPx / stepPx) + 0.5) * stepPx;
-
-    vec2 samplePos = inLens
-        ? snappedMouse + (cellCenter - snappedMouse) / zoom
-        : cellCenter;
-
-    float dotRad = activeStep * 0.27;
-    vec2 n = (samplePos - center) / R;
-
-    vec3 dotCol;
-    float dotAlpha;
-    evalPlanetDot(n, era, dotCol, dotAlpha);
-
-    if (dotAlpha <= 0.005) {
-        evalChainDot(samplePos, center, R, stepPx, era, dotCol, dotAlpha);
+    if (uHoverEnergy <= 0.005 || fragMouseDist > 185.0) {
+        // Fast 1-cell path (~96% of screen / 0% GPU at rest)
+        vec2 restPos = center + baseCell * stepPx;
+        vec3 dotCol;
+        float dotAlpha;
+        evalPlanetDot((restPos - center) / R, era, dotCol, dotAlpha);
+        if (dotAlpha <= 0.005) {
+            evalChainDot(restPos, center, R, stepPx, era, dotCol, dotAlpha);
+        }
+        if (dotAlpha <= 0.005) return bg;
+        float aa = 1.0 - smoothstep(baseDotRad - 0.85, baseDotRad + 0.85, length(fragPx - restPos));
+        return mix(bg, dotCol, min(0.56, dotAlpha) * aa);
     }
 
+    // Hover zone: 3x3 neighborhood so pushed dots never clip across cell boundaries
     vec3 col = bg;
-    if (dotAlpha > 0.005) {
-        float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, length(fragPx - cellCenter));
-        col = mix(bg, dotCol, min(0.56, dotAlpha) * aa);
-    }
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 cellId = baseCell + vec2(float(dx), float(dy));
+            vec2 restPos = center + cellId * stepPx;
 
-    // Crisp 1.5px mechanical aperture rim on lens perimeter
-    if (uHoverEnergy > 0.005 && lensR > 4.0) {
-        float rimMask = 1.0 - smoothstep(0.6, 1.8, abs(dFragMouse - lensR));
-        col = mix(col, eraAccentColor(era), rimMask * 0.32 * uHoverEnergy);
+            vec3 dotCol;
+            float dotAlpha;
+            evalPlanetDot((restPos - center) / R, era, dotCol, dotAlpha);
+            if (dotAlpha <= 0.005) {
+                evalChainDot(restPos, center, R, stepPx, era, dotCol, dotAlpha);
+            }
+            if (dotAlpha <= 0.005) continue;
+
+            vec2 toDot = restPos - snappedMouse;
+            float d = length(toDot);
+
+            vec2 dispPos = restPos;
+            float dotRad = baseDotRad;
+
+            if (d <= 52.0) {
+                // Core: crisp mechanical expansion (+55% radius)
+                dotRad = stepPx * (0.27 + 0.15 * uHoverEnergy);
+            } else if (d <= 155.0) {
+                // Surrounding ring: linear push outward along 8 rigid compass rails
+                float push = clamp(1.0 - (d - 52.0) / 103.0, 0.0, 1.0);
+                float ang = atan(toDot.y, toDot.x);
+                float snappedAng = floor(ang / 0.78539816 + 0.5) * 0.78539816;
+                vec2 railDir = vec2(cos(snappedAng), sin(snappedAng));
+                dispPos = restPos + railDir * (push * stepPx * 0.92 * uHoverEnergy);
+            }
+
+            float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, length(fragPx - dispPos));
+            if (aa > 0.005) {
+                col = mix(col, dotCol, min(0.56, dotAlpha) * aa);
+            }
+        }
     }
 
     return col;
