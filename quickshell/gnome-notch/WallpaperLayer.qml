@@ -127,10 +127,10 @@ PanelWindow {
                     ctx.fill();
                 }
 
-                // 1. Detailed Dot-Matrix Metallic Chain (interlocking face-on & edge-on links)
-                const chainStartX = cx + R * 0.32;
-                const chainStartY = cy + R * 0.89;
-                const chainEndX = cx + R * 0.90;
+                // 1. Clean Dot-Matrix Metallic Chain (starts outside planet rim, zero overlapping dots)
+                const chainStartX = cx + R * 0.35;
+                const chainStartY = cy + R * 0.95;
+                const chainEndX = cx + R * 0.92;
                 const chainEndY = h + 16;
                 const dxC = chainEndX - chainStartX;
                 const dyC = chainEndY - chainStartY;
@@ -147,40 +147,42 @@ PanelWindow {
                     ? "236, 206, 154"
                     : (era === "future" ? "204, 232, 255" : "188, 220, 255");
 
-                const linkPitch = step * 2.55;
-                const linkHalfW = step * 1.15;
-                const linkHalfL = step * 1.65;
+                const linkPitch = step * 3.0;
+                const linkHalfW = step * 0.92;
+                const linkHalfL = step * 1.28;
                 const totalLinks = Math.ceil(chainLen / linkPitch);
 
                 for (let li = 0; li < totalLinks; li++) {
                     const centerD = li * linkPitch;
                     const t = centerD / chainLen;
-                    const fade = Math.max(0.22, 0.44 - t * 0.14);
+                    const fade = Math.max(0.20, 0.42 - t * 0.14);
                     const lx0 = chainStartX + ux * centerD;
                     const ly0 = chainStartY + uy * centerD;
 
                     if (li % 2 === 0) {
-                        // Face-on oval chain link composed of crisp dots around an open center
-                        const ringPts = 12;
+                        // Face-on oval chain link (8 spaced dots, never overlapping)
+                        const ringPts = 8;
                         for (let k = 0; k < ringPts; k++) {
                             const a = (k / ringPts) * Math.PI * 2;
                             const localAlong = Math.cos(a) * linkHalfL;
                             const localAcross = Math.sin(a) * linkHalfW;
                             const gx = lx0 + ux * localAlong + px * localAcross;
                             const gy = ly0 + uy * localAlong + py * localAcross;
+                            if (Math.hypot((gx - cx) / R, (gy - cy) / R) <= 1.01) continue;
                             const isLit = (localAcross < 0 || localAlong < 0);
                             const col = isLit ? chainHiRGB : chainBaseRGB;
                             const dotA = isLit ? fade : fade * 0.62;
-                            drawDot(gx, gy, step * (isLit ? 0.30 : 0.24), "rgba(" + col + "," + dotA.toFixed(3) + ")");
+                            drawDot(gx, gy, step * (isLit ? 0.25 : 0.21), "rgba(" + col + "," + dotA.toFixed(3) + ")");
                         }
                     } else {
-                        // Edge-on interlocking link (dense spine connecting adjacent ovals)
-                        for (let s = -2; s <= 2; s++) {
-                            const dAlong = s * (step * 0.62);
+                        // Edge-on interlocking bar (3 spaced dots cleanly between ovals)
+                        for (let s = -1; s <= 1; s++) {
+                            const dAlong = s * (step * 0.72);
                             const gx = lx0 + ux * dAlong;
                             const gy = ly0 + uy * dAlong;
-                            const isEnd = Math.abs(s) === 2;
-                            drawDot(gx, gy, step * (isEnd ? 0.24 : 0.31), "rgba(" + chainHiRGB + "," + (fade * (isEnd ? 0.65 : 0.95)).toFixed(3) + ")");
+                            if (Math.hypot((gx - cx) / R, (gy - cy) / R) <= 1.01) continue;
+                            const isEnd = Math.abs(s) === 1;
+                            drawDot(gx, gy, step * (isEnd ? 0.22 : 0.27), "rgba(" + chainHiRGB + "," + (fade * (isEnd ? 0.72 : 0.95)).toFixed(3) + ")");
                         }
                     }
                 }
