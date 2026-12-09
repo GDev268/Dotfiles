@@ -7,16 +7,6 @@ PanelWindow {
 
     required property var modelData
 
-    property string currentEra: ""
-    property string prevEra: ""
-    property real wipeProgress: 1.0
-    property real planetScale: 1.0
-
-    Component.onCompleted: {
-        currentEra = Theme.activeEra;
-        prevEra = Theme.activeEra;
-    }
-
     property real targetParallaxX: 0.0
     property real targetParallaxY: 0.0
     property real parallaxX: targetParallaxX
@@ -35,46 +25,6 @@ PanelWindow {
         if (era === "past") return Qt.resolvedUrl("assets/planet-past.png");
         if (era === "future") return Qt.resolvedUrl("assets/planet-future.png");
         return Qt.resolvedUrl("assets/planet-present.png");
-    }
-
-    Connections {
-        target: Theme
-        function onActiveEraChanged(): void {
-            if (!wall.currentEra) {
-                wall.currentEra = Theme.activeEra;
-                wall.prevEra = Theme.activeEra;
-                return;
-            }
-            if (Theme.activeEra === wall.currentEra) return;
-            wipeAnim.stop();
-            wall.prevEra = wall.currentEra;
-            wall.currentEra = Theme.activeEra;
-            wall.wipeProgress = 0.0;
-            wall.planetScale = 0.985;
-            wipeAnim.start();
-        }
-    }
-
-    ParallelAnimation {
-        id: wipeAnim
-
-        NumberAnimation {
-            target: wall
-            property: "wipeProgress"
-            from: 0.0
-            to: 1.0
-            duration: 760
-            easing.type: Easing.InOutCubic
-        }
-
-        NumberAnimation {
-            target: wall
-            property: "planetScale"
-            from: 0.985
-            to: 1.0
-            duration: 760
-            easing.type: Easing.OutCubic
-        }
     }
 
     screen: modelData
@@ -114,7 +64,7 @@ PanelWindow {
 
             Rectangle {
                 anchors.fill: parent
-                color: wall.eraWallpaperColor(wall.prevEra)
+                color: wall.eraWallpaperColor(Theme.prevEra)
             }
 
             Image {
@@ -122,7 +72,7 @@ PanelWindow {
                 height: rootStage.height + 24
                 x: -16 + wall.parallaxX
                 y: -12 + wall.parallaxY
-                source: wall.eraAssetUrl(wall.prevEra)
+                source: wall.eraAssetUrl(Theme.prevEra)
                 fillMode: Image.PreserveAspectFit
                 smooth: true
                 mipmap: true
@@ -130,7 +80,7 @@ PanelWindow {
             }
         }
 
-        // Clipped left-to-right slider reveal for the active era
+        // Clipped left-to-right slider reveal for the active era (phase-locked to Theme.wipeProgress)
         Item {
             id: wipeContainer
             anchors {
@@ -139,7 +89,7 @@ PanelWindow {
                 left: parent.left
             }
             z: 1
-            width: Math.round(rootStage.width * wall.wipeProgress)
+            width: Math.round(rootStage.width * Theme.wipeProgress)
             clip: true
 
             Item {
@@ -148,7 +98,7 @@ PanelWindow {
 
                 Rectangle {
                     anchors.fill: parent
-                    color: wall.eraWallpaperColor(wall.currentEra)
+                    color: wall.eraWallpaperColor(Theme.activeEra)
                 }
 
                 Image {
@@ -156,8 +106,8 @@ PanelWindow {
                     height: rootStage.height + 24
                     x: -16 + wall.parallaxX
                     y: -12 + wall.parallaxY
-                    scale: wall.planetScale
-                    source: wall.eraAssetUrl(wall.currentEra)
+                    scale: 0.985 + 0.015 * Theme.wipeProgress
+                    source: wall.eraAssetUrl(Theme.activeEra)
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                     mipmap: true
@@ -174,7 +124,7 @@ PanelWindow {
             width: 2
             height: parent.height
             color: Theme.accent
-            opacity: wipeAnim.running ? 0.26 : 0.0
+            opacity: Theme.wiping ? 0.26 : 0.0
             Behavior on opacity { NumberAnimation { duration: 160 } }
         }
     }

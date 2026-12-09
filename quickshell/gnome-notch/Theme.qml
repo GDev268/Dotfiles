@@ -11,6 +11,11 @@ QtObject {
     property string workflowEra: "present"
     property bool prefsLoaded: false
 
+    property string _lastEra: ""
+    property string prevEra: "present"
+    property real wipeProgress: 1.0
+    property bool wiping: false
+
     readonly property string activeEra: autoEra ? workflowEra : manualEra
     readonly property string eraLabel: activeEra === "past" ? "PAST" : (activeEra === "future" ? "FUTURE" : "PRESENT")
     readonly property string eraInitial: eraLabel.charAt(0)
@@ -18,10 +23,33 @@ QtObject {
 
     signal eraWarped(string newEra)
 
-    onActiveEraChanged: {
-        if (prefsLoaded) {
-            eraWarped(activeEra);
+    property NumberAnimation _wipeAnim: NumberAnimation {
+        target: theme
+        property: "wipeProgress"
+        from: 0.0
+        to: 1.0
+        duration: 760
+        easing.type: Easing.InOutCubic
+        onFinished: {
+            theme.wiping = false;
+            theme.prevEra = theme.activeEra;
         }
+    }
+
+    onActiveEraChanged: {
+        if (!prefsLoaded) {
+            _lastEra = activeEra;
+            prevEra = activeEra;
+            return;
+        }
+        if (activeEra === _lastEra) return;
+        _wipeAnim.stop();
+        prevEra = _lastEra || activeEra;
+        _lastEra = activeEra;
+        wipeProgress = 0.0;
+        wiping = true;
+        _wipeAnim.start();
+        eraWarped(activeEra);
     }
 
     function savePrefs(): void {
@@ -81,17 +109,23 @@ QtObject {
         ? "#1E1812"
         : (activeEra === "future" ? "#141224" : "#101928")
 
-    readonly property color surfaceBg: activeEra === "past"
-        ? Qt.rgba(24 / 255, 19 / 255, 14 / 255, 0.94)
-        : (activeEra === "future"
-            ? Qt.rgba(17 / 255, 15 / 255, 29 / 255, 0.95)
-            : Qt.rgba(13 / 255, 20 / 255, 31 / 255, 0.92))
+    function eraSurfaceColor(era: string): color {
+        if (era === "past") return Qt.rgba(24 / 255, 19 / 255, 14 / 255, 0.94);
+        if (era === "future") return Qt.rgba(17 / 255, 15 / 255, 29 / 255, 0.95);
+        return Qt.rgba(13 / 255, 20 / 255, 31 / 255, 0.92);
+    }
 
-    readonly property color deepBg: activeEra === "past"
-        ? Qt.rgba(15 / 255, 11 / 255, 8 / 255, 0.96)
-        : (activeEra === "future"
-            ? Qt.rgba(10 / 255, 9 / 255, 19 / 255, 0.97)
-            : Qt.rgba(8 / 255, 12 / 255, 20 / 255, 0.95))
+    function eraDeepColor(era: string): color {
+        if (era === "past") return Qt.rgba(15 / 255, 11 / 255, 8 / 255, 0.96);
+        if (era === "future") return Qt.rgba(10 / 255, 9 / 255, 19 / 255, 0.97);
+        return Qt.rgba(8 / 255, 12 / 255, 20 / 255, 0.95);
+    }
+
+    readonly property color surfaceBg: eraSurfaceColor(activeEra)
+    readonly property color prevSurfaceBg: eraSurfaceColor(prevEra)
+
+    readonly property color deepBg: eraDeepColor(activeEra)
+    readonly property color prevDeepBg: eraDeepColor(prevEra)
 
     readonly property color tileBg: Qt.rgba(1, 1, 1, 0.045)
     readonly property color hoverBg: Qt.rgba(1, 1, 1, 0.09)

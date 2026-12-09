@@ -250,7 +250,41 @@ PanelWindow {
         topRightRadius: 0
         bottomLeftRadius: 14
         bottomRightRadius: 0
-        color: Theme.deepBg
+        readonly property real localWipeX: Math.max(0, Math.min(width, (bar.width * Theme.wipeProgress) - (bar.width - width)))
+        color: Theme.wiping ? Theme.prevDeepBg : Theme.deepBg
+
+        // Phase-locked left-to-right era wipe across the top-right semi-notch
+        Item {
+            anchors {
+                top: parent.top
+                bottom: parent.bottom
+                left: parent.left
+            }
+            width: Math.round(rightNotch.localWipeX)
+            clip: true
+            visible: Theme.wiping
+
+            Rectangle {
+                width: rightNotch.width
+                height: rightNotch.height
+                topLeftRadius: 0
+                topRightRadius: 0
+                bottomLeftRadius: rightNotch.bottomLeftRadius
+                bottomRightRadius: 0
+                color: Theme.deepBg
+            }
+
+            Rectangle {
+                anchors {
+                    top: parent.top
+                    bottom: parent.bottom
+                    right: parent.right
+                }
+                width: 2
+                color: Theme.accent
+                opacity: (rightNotch.localWipeX > 1 && rightNotch.localWipeX < rightNotch.width - 1) ? 0.45 : 0.0
+            }
+        }
 
         property bool eraPeeking: false
         readonly property bool expanded: rightHover.hovered || shellState.controlCenterOpen || eraPeeking

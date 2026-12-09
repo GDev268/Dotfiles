@@ -411,9 +411,49 @@ PanelWindow {
                 bottomLeftRadius: notchWin.mode === "expanded" || notchWin.mode === "toast" ? 18 : 14
                 bottomRightRadius: bottomLeftRadius
 
-                color: (notchWin.mode === "expanded" || notchWin.mode === "toast")
+                readonly property color targetBg: (notchWin.mode === "expanded" || notchWin.mode === "toast")
                     ? Theme.surfaceBg
                     : Theme.deepBg
+                readonly property color prevBg: (notchWin.mode === "expanded" || notchWin.mode === "toast")
+                    ? Theme.prevSurfaceBg
+                    : Theme.prevDeepBg
+                readonly property real screenW: notchWin.screen ? notchWin.screen.width : 1920
+                readonly property real localWipeX: Math.max(0, Math.min(width, (screenW * Theme.wipeProgress) - ((screenW - width) * 0.5)))
+
+                color: Theme.wiping ? prevBg : targetBg
+
+                // Phase-locked left-to-right era wipe across the notch body
+                Item {
+                    anchors {
+                        top: parent.top
+                        bottom: parent.bottom
+                        left: parent.left
+                    }
+                    width: Math.round(notchBody.localWipeX)
+                    clip: true
+                    visible: Theme.wiping
+
+                    Rectangle {
+                        width: notchBody.width
+                        height: notchBody.height
+                        topLeftRadius: 0
+                        topRightRadius: 0
+                        bottomLeftRadius: notchBody.bottomLeftRadius
+                        bottomRightRadius: notchBody.bottomRightRadius
+                        color: notchBody.targetBg
+                    }
+
+                    Rectangle {
+                        anchors {
+                            top: parent.top
+                            bottom: parent.bottom
+                            right: parent.right
+                        }
+                        width: 2
+                        color: Theme.accent
+                        opacity: (notchBody.localWipeX > 1 && notchBody.localWipeX < notchBody.width - 1) ? 0.45 : 0.0
+                    }
+                }
 
                 width: {
                     switch (notchWin.mode) {
