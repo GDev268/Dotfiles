@@ -175,6 +175,19 @@ ShellRoot {
     // ==================== WORKFLOW TIME WARP DETECTOR ====================
     property string activeWindowClass: ""
     property string activeWindowTitle: ""
+    property int activeWorkspaceId: 1
+    property int ambientDriftStep: 0
+
+    Timer {
+        id: ambientDriftTimer
+        interval: 300000 // Gentle 5-minute ambient time-drift
+        repeat: true
+        running: true
+        onTriggered: {
+            root.ambientDriftStep = (root.ambientDriftStep + 1) % 3;
+            eraDebounce.restart();
+        }
+    }
 
     function computeDesiredEra(): string {
         if (pomoTimer.running) {
@@ -195,12 +208,15 @@ ShellRoot {
         if (cls.match(/steam|gamescope|wine|lutris|heroic|retroarch|es-de|pcsx2|rpcs3|ryujinx|cemu|duckstation|azahar|shadps4|vita3k|xenia|discord|vesktop|spotify|mpv|vlc|obsidian|zathura|okular|evince/)) {
             return "past";
         }
-        return "present";
+        // Neutral apps / browsers / empty desktop: shift by workspace + ambient drift
+        const eras = ["present", "future", "past"];
+        const wsIdx = Math.max(0, activeWorkspaceId - 1);
+        return eras[(wsIdx + ambientDriftStep) % 3];
     }
 
     Timer {
         id: eraDebounce
-        interval: 450
+        interval: 280
         repeat: false
         onTriggered: {
             Theme.workflowEra = root.computeDesiredEra();
@@ -209,12 +225,21 @@ ShellRoot {
 
     Component.onCompleted: {
         Hyprland.refreshToplevels();
+        if (Hyprland.focusedWorkspace) {
+            root.activeWorkspaceId = Hyprland.focusedWorkspace.id;
+        }
         eraDebounce.restart();
     }
 
     Connections {
         target: Hyprland
         function onActiveToplevelChanged(): void { eraDebounce.restart(); }
+        function onFocusedWorkspaceChanged(): void {
+            if (Hyprland.focusedWorkspace) {
+                root.activeWorkspaceId = Hyprland.focusedWorkspace.id;
+            }
+            eraDebounce.restart();
+        }
         function onRawEvent(event): void {
             if (event.name === "activewindow") {
                 const raw = String(event.data || "");
@@ -222,6 +247,13 @@ ShellRoot {
                 root.activeWindowClass = (idx >= 0 ? raw.slice(0, idx) : raw).trim().toLowerCase();
                 root.activeWindowTitle = (idx >= 0 ? raw.slice(idx + 1) : "").trim().toLowerCase();
                 eraDebounce.restart();
+            } else if (event.name === "workspacev2") {
+                const raw = String(event.data || "");
+                const wsId = parseInt(raw.split(",")[0], 10);
+                if (!isNaN(wsId) && wsId > 0) {
+                    root.activeWorkspaceId = wsId;
+                    eraDebounce.restart();
+                }
             }
         }
     }

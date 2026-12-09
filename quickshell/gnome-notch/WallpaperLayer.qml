@@ -7,9 +7,8 @@ PanelWindow {
 
     required property var modelData
 
-    property string eraA: Theme.activeEra
-    property string eraB: Theme.activeEra
-    property bool frontIsB: false
+    property string currentEra: Theme.activeEra
+    property string prevEra: Theme.activeEra
     property real wipeProgress: 1.0
 
     property real targetParallaxX: 0.0
@@ -29,15 +28,10 @@ PanelWindow {
     Connections {
         target: Theme
         function onActiveEraChanged(): void {
-            const currentFrontEra = wall.frontIsB ? wall.eraB : wall.eraA;
-            if (Theme.activeEra === currentFrontEra) return;
+            if (Theme.activeEra === wall.currentEra) return;
             wipeAnim.stop();
-            wall.frontIsB = !wall.frontIsB;
-            if (wall.frontIsB) {
-                wall.eraB = Theme.activeEra;
-            } else {
-                wall.eraA = Theme.activeEra;
-            }
+            wall.prevEra = wall.currentEra;
+            wall.currentEra = Theme.activeEra;
             wall.wipeProgress = 0.0;
             wipeAnim.start();
         }
@@ -444,43 +438,32 @@ PanelWindow {
             }
         }
 
-        // Layer A
-        Item {
-            anchors {
-                top: parent.top
-                bottom: parent.bottom
-                left: parent.left
-            }
-            z: wall.frontIsB ? 0 : 1
-            width: wall.frontIsB ? parent.width : Math.round(parent.width * wall.wipeProgress)
-            clip: true
+        // All 3 eras pre-painted once at startup for zero-lag 144fps left-to-right slider wipes
+        Repeater {
+            model: ["past", "present", "future"]
 
-            PlanetLayer {
-                width: rootStage.width
-                height: rootStage.height
-                era: wall.eraA
-                offsetX: wall.parallaxX
-                offsetY: wall.parallaxY
-            }
-        }
+            delegate: Item {
+                required property string modelData
+                readonly property bool isCurrent: modelData === wall.currentEra
+                readonly property bool isPrev: modelData === wall.prevEra
 
-        // Layer B
-        Item {
-            anchors {
-                top: parent.top
-                bottom: parent.bottom
-                left: parent.left
-            }
-            z: wall.frontIsB ? 1 : 0
-            width: wall.frontIsB ? Math.round(parent.width * wall.wipeProgress) : parent.width
-            clip: true
+                anchors {
+                    top: parent.top
+                    bottom: parent.bottom
+                    left: parent.left
+                }
+                z: isCurrent ? 2 : (isPrev ? 1 : 0)
+                opacity: (isCurrent || isPrev) ? 1.0 : 0.0
+                width: isCurrent ? Math.round(rootStage.width * wall.wipeProgress) : rootStage.width
+                clip: true
 
-            PlanetLayer {
-                width: rootStage.width
-                height: rootStage.height
-                era: wall.eraB
-                offsetX: wall.parallaxX
-                offsetY: wall.parallaxY
+                PlanetLayer {
+                    width: rootStage.width
+                    height: rootStage.height
+                    era: modelData
+                    offsetX: wall.parallaxX
+                    offsetY: wall.parallaxY
+                }
             }
         }
     }
