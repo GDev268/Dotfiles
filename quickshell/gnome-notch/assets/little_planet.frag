@@ -8,7 +8,8 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     vec2 uResolution;
     vec2 uMouse;
-    float uHoverEnergy;
+    float uHoverScale;
+    float uRingProgress;
     float uWipe;
     float uCurEra;
     float uPrevEra;
@@ -41,7 +42,7 @@ vec3 eraAccentColor(float era) {
     return vec3(59.0, 158.0, 255.0) / 255.0;                   // present #3B9EFF
 }
 
-// Sample planet sphere, rim silhouettes, and sculpted clouds at rest grid coordinate n
+// Sample planet sphere, rim silhouettes, and sculpted clouds at normalized coordinate n
 void evalPlanetDot(vec2 n, float era, out vec3 dotCol, out float dotAlpha) {
     dotCol = vec3(0.55, 0.63, 0.78);
     dotAlpha = 0.0;
@@ -198,132 +199,104 @@ void evalPlanetDot(vec2 n, float era, out vec3 dotCol, out float dotAlpha) {
     }
 }
 
-vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 mousePx) {
-    vec3 bg = eraBgColor(era);
-    vec3 col = bg;
+// Sample interlocking chain on the exact same fixed screen-space dot grid
+void evalChainDot(vec2 cellCenter, vec2 center, float R, float stepPx, float era, out vec3 dotCol, out float dotAlpha) {
+    dotCol = vec3(0.5);
+    dotAlpha = 0.0;
 
-    vec2 rel = fragPx - center;
-    vec2 baseCell = floor(rel / stepPx + 0.5);
-    float baseDotRad = stepPx * 0.30;
+    float dist = length((cellCenter - center) / R);
+    if (dist <= 1.015 || cellCenter.y <= center.y + R * 0.85) return;
 
-    float fragMouseDist = length(fragPx - mousePx);
+    vec2 cStart = center + vec2(R * 0.35, R * 0.95);
+    vec2 cEnd = vec2(center.x + R * 0.94, uResolution.y + 20.0);
+    vec2 cDir = cEnd - cStart;
+    float cLen = length(cDir);
+    vec2 u = cDir / cLen;
+    vec2 p = vec2(-u.y, u.x);
 
-    if (uHoverEnergy <= 0.001 || fragMouseDist > 210.0) {
-        // Fast 1-cell path (~95% of pixels at rest / outside hover radius)
-        vec2 restPos = center + baseCell * stepPx;
-        vec3 dotCol;
-        float dotAlpha;
-        evalPlanetDot((restPos - center) / R, era, dotCol, dotAlpha);
-        if (dotAlpha > 0.005) {
-            float aa = 1.0 - smoothstep(baseDotRad - 0.85, baseDotRad + 0.85, length(fragPx - restPos));
-            col = mix(col, dotCol, min(0.50, dotAlpha) * aa);
+    vec2 relC = cellCenter - cStart;
+    float along = dot(relC, u);
+    float across = dot(relC, p);
+
+    if (along < 0.0 || abs(across) >= stepPx * 2.1) return;
+
+    float pitch = stepPx * 3.0;
+    float linkIdx = floor(along / pitch + 0.5);
+    float localAlong = along - linkIdx * pitch;
+    float fade = max(0.20, 0.44 - (along / cLen) * 0.14);
+
+    vec3 cBase = era < 0.5 ? vec3(190.0, 152.0, 98.0) / 255.0
+               : (era > 1.5 ? vec3(118.0, 168.0, 224.0) / 255.0 : vec3(102.0, 154.0, 232.0) / 255.0);
+    vec3 cHi = era < 0.5 ? vec3(236.0, 206.0, 154.0) / 255.0
+             : (era > 1.5 ? vec3(204.0, 232.0, 255.0) / 255.0 : vec3(188.0, 220.0, 255.0) / 255.0);
+
+    if (mod(linkIdx, 2.0) < 0.5) {
+        // Face-on oval ring sampled on fixed grid
+        vec2 oval = vec2(localAlong / (stepPx * 1.26), across / (stepPx * 0.90));
+        float od = abs(length(oval) - 1.0);
+        if (od < 0.42) {
+            bool isLit = (across < 0.0 || localAlong < 0.0);
+            dotCol = isLit ? cHi : cBase;
+            dotAlpha = isLit ? fade : fade * 0.65;
         }
     } else {
-        // Hover zone: 3x3 neighbor check so expanded circular region + pushed neighbors never clip
-        for (int dy = -1; dy <= 1; dy++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                vec2 cellId = baseCell + vec2(float(dx), float(dy));
-                vec2 restPos = center + cellId * stepPx;
+        // Edge-on interlocking bar sampled on fixed grid
+        if (abs(across) < stepPx * 0.58 && abs(localAlong) < stepPx * 1.15) {
+            dotCol = cHi;
+            dotAlpha = fade * 0.95;
+        }
+    }
+}
 
-                vec3 dotCol;
-                float dotAlpha;
-                evalPlanetDot((restPos - center) / R, era, dotCol, dotAlpha);
-                if (dotAlpha <= 0.005) continue;
+vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx) {
+    vec3 bg = eraBgColor(era);
 
-                vec2 toDot = restPos - mousePx;
-                float dMouse = length(toDot);
+    // Rigid fixed screen-space dot grid (1 lookup per pixel — zero wobble)
+    vec2 cellCenter = (floor(fragPx / stepPx) + 0.5) * stepPx;
+    float baseDotRad = stepPx * 0.30;
 
-                // Circular hover region expands dots (1.0x -> 1.38x)
-                float expandMask = smoothstep(95.0, 0.0, dMouse);
-                // Surrounding ring gets pushed radially outward, then springs back cleanly
-                float pushMask = smoothstep(195.0, 45.0, dMouse) * smoothstep(0.0, 32.0, dMouse);
+    vec2 n = (cellCenter - center) / R;
+    vec3 dotCol;
+    float dotAlpha;
+    evalPlanetDot(n, era, dotCol, dotAlpha);
 
-                vec2 pushDir = (dMouse > 0.001) ? (toDot / dMouse) : vec2(0.0);
-                vec2 dispPos = restPos + pushDir * (pushMask * stepPx * 0.82 * uHoverEnergy);
+    if (dotAlpha <= 0.005) {
+        evalChainDot(cellCenter, center, R, stepPx, era, dotCol, dotAlpha);
+    }
 
-                float dotRad = baseDotRad * (1.0 + 0.38 * expandMask * uHoverEnergy);
-                float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, length(fragPx - dispPos));
-                if (aa > 0.005) {
-                    float finalA = min(0.54, dotAlpha * (1.0 + 0.22 * expandMask * uHoverEnergy)) * aa;
-                    col = mix(col, dotCol, finalA);
-                }
-            }
+    if (dotAlpha <= 0.005) {
+        return bg;
+    }
+
+    // Precision Aperture: crisp 1-dot concentric accent ring sweeping outward on hover enter
+    if (uRingProgress > 0.01 && uRingProgress < 1.34) {
+        float dist = length(n);
+        float band = (stepPx / R) * 1.15;
+        float ringDist = abs(dist - uRingProgress);
+        if (ringDist < band) {
+            float ringStrength = (1.0 - ringDist / band) * (1.0 - smoothstep(1.05, 1.34, uRingProgress));
+            dotCol = mix(dotCol, eraAccentColor(era), ringStrength * 0.85);
+            dotAlpha = min(0.62, dotAlpha + ringStrength * 0.26);
         }
     }
 
-    // 3. Clean Non-Overlapping Dot-Matrix Metallic Chain (starts outside planet rim dist > 1.015)
-    float dist = length((center + baseCell * stepPx - center) / R);
-    if (dist > 1.015 && fragPx.y > center.y + R * 0.85) {
-        vec2 cStart = center + vec2(R * 0.35, R * 0.95);
-        vec2 cEnd = vec2(center.x + R * 0.94, uResolution.y + 20.0);
-        vec2 cDir = cEnd - cStart;
-        float cLen = length(cDir);
-        vec2 u = cDir / cLen;
-        vec2 p = vec2(-u.y, u.x);
-
-        vec2 relC = fragPx - cStart;
-        float along = dot(relC, u);
-        float across = dot(relC, p);
-
-        if (along >= 0.0 && abs(across) < stepPx * 2.2) {
-            float pitch = stepPx * 3.0;
-            float linkIdx = floor(along / pitch + 0.5);
-            float localAlong = along - linkIdx * pitch;
-            float fade = max(0.20, 0.42 - (along / cLen) * 0.14);
-
-            vec3 cBase = era < 0.5 ? vec3(190.0, 152.0, 98.0) / 255.0
-                       : (era > 1.5 ? vec3(118.0, 168.0, 224.0) / 255.0 : vec3(102.0, 154.0, 232.0) / 255.0);
-            vec3 cHi = era < 0.5 ? vec3(236.0, 206.0, 154.0) / 255.0
-                     : (era > 1.5 ? vec3(204.0, 232.0, 255.0) / 255.0 : vec3(188.0, 220.0, 255.0) / 255.0);
-
-            float minDist = 1e5;
-            bool isLit = false;
-
-            if (mod(linkIdx, 2.0) < 0.5) {
-                for (int k = 0; k < 8; k++) {
-                    float a = float(k) * (6.2831853 / 8.0);
-                    vec2 pt = vec2(cos(a) * stepPx * 1.26, sin(a) * stepPx * 0.90);
-                    float d = length(vec2(localAlong, across) - pt);
-                    if (d < minDist) {
-                        minDist = d;
-                        isLit = (pt.y < 0.0 || pt.x < 0.0);
-                    }
-                }
-            } else {
-                for (int s = -1; s <= 1; s++) {
-                    vec2 pt = vec2(float(s) * stepPx * 0.72, 0.0);
-                    float d = length(vec2(localAlong, across) - pt);
-                    if (d < minDist) {
-                        minDist = d;
-                        isLit = true;
-                    }
-                }
-            }
-
-            float aa = 1.0 - smoothstep(baseDotRad - 0.85, baseDotRad + 0.85, minDist);
-            if (aa > 0.01) {
-                col = mix(col, isLit ? cHi : cBase, (isLit ? fade : fade * 0.65) * aa);
-            }
-        }
-    }
-
-    return col;
+    float aa = 1.0 - smoothstep(baseDotRad - 0.85, baseDotRad + 0.85, length(fragPx - cellCenter));
+    return mix(bg, dotCol, min(0.56, dotAlpha) * aa);
 }
 
 void main() {
     vec2 uv = qt_TexCoord0;
     vec2 fragPx = uv * uResolution;
-    vec2 mousePx = uMouse * uResolution;
 
-    // Discrete subtle parallax shift with cursor
-    vec2 parallax = (uMouse - vec2(0.5)) * vec2(-18.0, -12.0);
+    // Crisp +/-15px parallax behind fixed dot grid (matching tomat.dev)
+    vec2 parallax = (uMouse - vec2(0.5)) * vec2(-15.0, -10.0);
     vec2 center = vec2(uResolution.x * 0.5, uResolution.y * 0.485) + parallax;
-    float R = min(uResolution.x, uResolution.y) * 0.275;
-    float stepPx = max(6.0, floor(R / 42.0 + 0.5));
+    float R = min(uResolution.x, uResolution.y) * 0.275 * uHoverScale;
+    float stepPx = max(6.0, floor((min(uResolution.x, uResolution.y) * 0.275) / 42.0 + 0.5));
 
     // Phase-locked left-to-right slider wipe
     float era = (uv.x <= uWipe) ? uCurEra : uPrevEra;
-    vec3 col = renderEra(fragPx, era, center, R, stepPx, mousePx);
+    vec3 col = renderEra(fragPx, era, center, R, stepPx);
 
     // Discrete 2px accent hairline along the wipe frontier
     if (uWiping > 0.5) {
