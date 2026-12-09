@@ -12,6 +12,7 @@ PanelWindow {
 
     property bool showing: shellState.powerOpen
     property real animProgress: 0.0
+    property int selectedIndex: 0
 
     readonly property var actions: [
         {
@@ -80,6 +81,7 @@ PanelWindow {
         function onPowerOpenChanged(): void {
             if (shellState.powerOpen) {
                 root.showing = true;
+                root.selectedIndex = 0;
                 keyScope.forceActiveFocus();
                 openAnim.restart();
             } else {
@@ -124,6 +126,15 @@ PanelWindow {
         anchors.fill: parent
         focus: true
         Keys.onEscapePressed: shellState.powerOpen = false
+        Keys.onLeftPressed: root.selectedIndex = (root.selectedIndex + 5) % 6
+        Keys.onRightPressed: root.selectedIndex = (root.selectedIndex + 1) % 6
+        Keys.onUpPressed: root.selectedIndex = (root.selectedIndex + 3) % 6
+        Keys.onDownPressed: root.selectedIndex = (root.selectedIndex + 3) % 6
+        Keys.onTabPressed: root.selectedIndex = (root.selectedIndex + 1) % 6
+        Keys.onBacktabPressed: root.selectedIndex = (root.selectedIndex + 5) % 6
+        Keys.onReturnPressed: root.triggerAction(root.actions[root.selectedIndex])
+        Keys.onEnterPressed: root.triggerAction(root.actions[root.selectedIndex])
+        Keys.onSpacePressed: root.triggerAction(root.actions[root.selectedIndex])
         Keys.onPressed: event => {
             const k = (event.text || "").toLowerCase();
             for (const act of root.actions) {
@@ -158,11 +169,14 @@ PanelWindow {
 
                     delegate: Rectangle {
                         required property var modelData
+                        required property int index
+                        readonly property bool isSelected: index === root.selectedIndex
+
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: 16
-                        color: tileMouse.containsMouse ? Theme.glassActive : Theme.glassTile
-                        scale: tileMouse.containsMouse ? 1.02 : 1.0
+                        color: isSelected ? Theme.glassActive : Theme.glassTile
+                        scale: isSelected ? 1.03 : 1.0
 
                         Behavior on color { ColorAnimation { duration: Theme.animFast } }
                         Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
@@ -174,7 +188,7 @@ PanelWindow {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData.icon
-                                color: modelData.danger && tileMouse.containsMouse ? Theme.dangerMuted : Theme.fgPrimary
+                                color: modelData.danger && isSelected ? Theme.dangerMuted : Theme.fgPrimary
                                 font.family: Theme.fontIcon
                                 font.pixelSize: 22
                             }
@@ -185,13 +199,13 @@ PanelWindow {
                                 color: Theme.fgPrimary
                                 font.family: Theme.fontUi
                                 font.pixelSize: 12
-                                font.weight: Font.Medium
+                                font.weight: isSelected ? Font.DemiBold : Font.Medium
                             }
 
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData.key.toUpperCase()
-                                color: Theme.fgMuted
+                                color: isSelected ? Theme.fgSecondary : Theme.fgMuted
                                 font.family: Theme.fontUi
                                 font.pixelSize: 10
                             }
@@ -201,6 +215,7 @@ PanelWindow {
                             id: tileMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            onEntered: root.selectedIndex = index
                             onClicked: root.triggerAction(modelData)
                         }
                     }
