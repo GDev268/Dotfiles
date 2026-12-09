@@ -71,7 +71,7 @@ PanelWindow {
 
         ShaderEffect {
             anchors.fill: parent
-            fragmentShader: Qt.resolvedUrl("assets/little_planet.frag.qsb")
+            fragmentShader: Qt.resolvedUrl("assets/little_planet_v2.frag.qsb")
 
             property vector2d uResolution: Qt.vector2d(width, height)
             property vector2d uMouse: Qt.vector2d(wall.smoothMouseX, wall.smoothMouseY)

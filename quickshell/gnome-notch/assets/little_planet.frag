@@ -21,6 +21,27 @@ float hash21(vec2 p) {
     return fract(p.x * p.y);
 }
 
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float regionPulse(vec2 n, float t, float era) {
+    // Organic drifting random regions that smoothly expand and retract dot sizes
+    vec2 p1 = n * 2.6 + vec2(t * 0.24 + era * 4.1, -t * 0.17);
+    vec2 p2 = n * 4.2 + vec2(-t * 0.19, t * 0.27 + era * 7.3);
+    float r1 = valueNoise(p1);
+    float r2 = valueNoise(p2);
+    float combined = r1 * 0.62 + r2 * 0.38; // 0..1 smooth organic regions
+    // Map to symmetric expand/retract around 1.0 (0.58x to 1.36x)
+    return 0.58 + smoothstep(0.22, 0.78, combined) * 0.78;
+}
 float smoothPattern(vec2 p) {
     return 0.5
         + 0.24 * sin(p.x * 5.2 + p.y * 3.1)
@@ -51,22 +72,18 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 
     vec2 cellCenter = center + cellId * stepPx;
     float dToDotCenter = length(fragPx - cellCenter);
 
-    // Organic batch pulsing: 3x3 dot clusters breathe smoothly in staggered waves
-    vec2 batchId = floor(cellId / 3.0);
-    float bHash = hash21(batchId + vec2(era * 13.7, 3.1));
-    float bSpeed = 0.75 + 0.55 * hash21(batchId + vec2(17.3, era * 7.1));
-    float batchWave = sin(uTime * bSpeed + bHash * 6.2831853);
-    // Discrete, alive size modulation (~0.76x to 1.24x)
-    float batchScale = 1.0 + 0.24 * batchWave;
-
-    // Discrete cursor proximity boost (subtle swell within 150px)
-    float mouseDist = length(cellCenter - mousePx);
-    float mouseBoost = smoothstep(155.0, 0.0, mouseDist);
-    float cursorScale = 1.0 + 0.16 * mouseBoost;
-
     vec2 n = (cellCenter - center) / R;
     float r2 = dot(n, n);
     float dist = sqrt(r2);
+
+    // Symmetric base dot size; random drifting regions expand & retract smoothly over time
+    float regScale = regionPulse(n, uTime, era);
+
+    // Discrete cursor proximity boost (subtle swell within 155px)
+    float mouseDist = length(cellCenter - mousePx);
+    float mouseBoost = smoothstep(155.0, 0.0, mouseDist);
+    float cursorScale = 1.0 + 0.15 * mouseBoost;
+    float baseDotRad = stepPx * 0.265;
 
     vec3 col = bg;
 
@@ -210,8 +227,7 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 
         }
 
         if (alpha > 0.005) {
-            float dotRad = stepPx * (0.11 + min(1.0, weight) * 0.24) * batchScale * cursorScale;
-            dotRad = min(dotRad, stepPx * 0.44);
+            float dotRad = min(baseDotRad * regScale * cursorScale, stepPx * 0.44);
             float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, dToDotCenter);
             float finalA = min(0.50, alpha * (1.0 + 0.18 * mouseBoost)) * aa;
             col = mix(col, dotCol, finalA);
@@ -241,8 +257,7 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 
         }
 
         if (density > 0.12) {
-            float dotRad = stepPx * (0.13 + density * 0.22) * batchScale * cursorScale;
-            dotRad = min(dotRad, stepPx * 0.42);
+            float dotRad = min(baseDotRad * regScale * cursorScale, stepPx * 0.42);
             float aa = 1.0 - smoothstep(dotRad - 0.85, dotRad + 0.85, dToDotCenter);
             float a = ((era > 1.5 ? 0.07 : 0.05) + density * (era > 1.5 ? 0.15 : 0.09)) * aa;
             vec3 cCol = era > 1.5
