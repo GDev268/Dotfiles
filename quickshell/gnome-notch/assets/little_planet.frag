@@ -21,26 +21,25 @@ float hash21(vec2 p) {
     return fract(p.x * p.y);
 }
 
-float valueNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
 float regionPulse(vec2 n, float t, float era) {
-    // Organic drifting random regions that smoothly expand and retract dot sizes
-    vec2 p1 = n * 2.6 + vec2(t * 0.24 + era * 4.1, -t * 0.17);
-    vec2 p2 = n * 4.2 + vec2(-t * 0.19, t * 0.27 + era * 7.3);
-    float r1 = valueNoise(p1);
-    float r2 = valueNoise(p2);
-    float combined = r1 * 0.62 + r2 * 0.38; // 0..1 smooth organic regions
-    // Map to symmetric expand/retract around 1.0 (0.58x to 1.36x)
-    return 0.58 + smoothstep(0.22, 0.78, combined) * 0.78;
+    // Keep 90%+ of planet at exact 1.0x uniform dot size;
+    // occasionally pulse 1 localized random region smoothly (1.0x -> 1.32x -> 1.0x)
+    float cycle = 4.2;
+    float idx = floor(t / cycle);
+    float phase = fract(t / cycle);
+    // Smooth bell envelope: 0 -> 1 -> 0 over middle of cycle, resting at 0 between pulses
+    float env = sin(smoothstep(0.08, 0.92, phase) * 3.1415926);
+    env = env * env;
+
+    // Deterministic random region center inside the planet per cycle
+    vec2 rnd = vec2(
+        hash21(vec2(idx + era * 19.3, 7.1)),
+        hash21(vec2(idx * 3.7, 23.9 + era * 11.7))
+    );
+    vec2 regCenter = (rnd - 0.5) * 1.35;
+    float regMask = smoothstep(0.42, 0.05, length(n - regCenter));
+
+    return 1.0 + 0.32 * env * regMask;
 }
 float smoothPattern(vec2 p) {
     return 0.5
@@ -76,14 +75,12 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 
     float r2 = dot(n, n);
     float dist = sqrt(r2);
 
-    // Symmetric base dot size; random drifting regions expand & retract smoothly over time
+    // Uniform equal dot size at rest; pulse only in occasional random region or near cursor
     float regScale = regionPulse(n, uTime, era);
-
-    // Discrete cursor proximity boost (subtle swell within 155px)
     float mouseDist = length(cellCenter - mousePx);
-    float mouseBoost = smoothstep(155.0, 0.0, mouseDist);
-    float cursorScale = 1.0 + 0.15 * mouseBoost;
-    float baseDotRad = stepPx * 0.265;
+    float mouseBoost = smoothstep(130.0, 0.0, mouseDist);
+    float cursorScale = 1.0 + 0.28 * mouseBoost;
+    float baseDotRad = stepPx * 0.30;
 
     vec3 col = bg;
 
@@ -304,7 +301,7 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 
                     if (d < minDist) {
                         minDist = d;
                         isLit = (pt.y < 0.0 || pt.x < 0.0);
-                        dotRad = stepPx * (isLit ? 0.25 : 0.21);
+                        dotRad = baseDotRad;
                     }
                 }
             } else {
@@ -315,7 +312,7 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 
                     if (d < minDist) {
                         minDist = d;
                         isLit = true;
-                        dotRad = stepPx * (s == 0 ? 0.27 : 0.22);
+                        dotRad = baseDotRad;
                     }
                 }
             }
