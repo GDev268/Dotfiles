@@ -61,7 +61,7 @@ PanelWindow {
 
     function triggerAction(action): void {
         shellState.powerOpen = false;
-        Quickshell.execDetached(["bash", "-lc", action.cmd]);
+        Quickshell.execDetached(["systemd-run", "--user", "--scope", "sh", "-c", action.cmd]);
     }
 
     screen: targetScreen

@@ -8,7 +8,7 @@ local function inicializar_apps_sistema()
         apps_iniciadas = true
 
         -- 1. Notificações e indicadores (instantâneos)
-        hl.exec_cmd("pgrep -f 'qs -c gnome-notch' >/dev/null || qs -c gnome-notch")
+        hl.exec_cmd("pgrep -x qs >/dev/null || qs -c gnome-notch")
         hl.exec_cmd("nm-applet --indicator")
         hl.exec_cmd("blueman-applet")
 
