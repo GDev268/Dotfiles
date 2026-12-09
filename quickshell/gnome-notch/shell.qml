@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Services.Pipewire
 
 ShellRoot {
     id: root
@@ -20,12 +21,61 @@ ShellRoot {
         return screens[0];
     }
 
+    // Shared Pomodoro / Focus Timer
+    QtObject {
+        id: pomoTimer
+        property string mode: "focus" // "focus" | "break"
+        property int totalSec: 25 * 60
+        property int remainingSec: 25 * 60
+        property bool running: false
+
+        function setMode(m: string): void {
+            mode = m;
+            running = false;
+            totalSec = (m === "focus") ? 25 * 60 : 5 * 60;
+            remainingSec = totalSec;
+        }
+
+        function toggle(): void {
+            if (remainingSec <= 0) remainingSec = totalSec;
+            running = !running;
+        }
+
+        function reset(): void {
+            running = false;
+            remainingSec = totalSec;
+        }
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: pomoTimer.running
+        onTriggered: {
+            if (pomoTimer.remainingSec > 1) {
+                pomoTimer.remainingSec -= 1;
+            } else {
+                pomoTimer.remainingSec = 0;
+                pomoTimer.running = false;
+                const msg = pomoTimer.mode === "focus" ? "Focus session complete — take 5." : "Break complete — back in.";
+                Quickshell.execDetached(["notify-send", "-a", "Little Planet Focus", "Timer Complete", msg]);
+            }
+        }
+    }
+
     QtObject {
         id: stateObj
         property alias notchOpen: notifSvc.popoverOpen
         property bool controlCenterOpen: false
         property bool spotlightOpen: false
         property bool powerOpen: false
+
+        // In-Notch OSD & Time Warp whisper state
+        property bool osdActive: false
+        property string osdIcon: "󰕾"
+        property real osdValue: 0.0
+        property bool osdMuted: false
+        property bool warpActive: false
 
         function closeAllExcept(keep: string): void {
             if (keep !== "notch") notchOpen = false;
@@ -35,7 +85,12 @@ ShellRoot {
         }
 
         function toggleNotch(): void {
-            if (!notchOpen && (Date.now() - popover.lastFocusClearMs) < 250) return;
+            if (!notchOpen && notchRep.count > 0) {
+                for (let i = 0; i < notchRep.count; i++) {
+                    const item = notchRep.itemAt(i);
+                    if (item && (Date.now() - item.lastFocusClearMs) < 250) return;
+                }
+            }
             const next = !notchOpen;
             if (next) closeAllExcept("notch");
             notchOpen = next;
@@ -59,31 +114,145 @@ ShellRoot {
             if (next) closeAllExcept("power");
             powerOpen = next;
         }
+
+        function showOsd(icon: string, value: real, muted: bool): void {
+            osdIcon = icon;
+            osdValue = Math.max(0.0, Math.min(1.0, value));
+            osdMuted = muted;
+            osdActive = true;
+            osdHideTimer.restart();
+        }
+    }
+
+    Timer {
+        id: osdHideTimer
+        interval: 1600
+        repeat: false
+        onTriggered: stateObj.osdActive = false
+    }
+
+    Timer {
+        id: warpHideTimer
+        interval: 800
+        repeat: false
+        onTriggered: stateObj.warpActive = false
+    }
+
+    Connections {
+        target: Theme
+        function onEraWarped(): void {
+            stateObj.warpActive = true;
+            warpHideTimer.restart();
+        }
+    }
+
+    // PipeWire Volume OSD watcher (skipped during initial 1.2s startup)
+    property bool pwInitialized: false
+    readonly property var pwSink: Pipewire.defaultAudioSink
+    readonly property real pwVol: pwSink && pwSink.audio ? pwSink.audio.volume : 0
+    readonly property bool pwMuted: pwSink && pwSink.audio ? pwSink.audio.muted : false
+
+    PwObjectTracker {
+        objects: [Pipewire.defaultAudioSink]
+    }
+
+    Timer {
+        interval: 1200
+        running: true
+        repeat: false
+        onTriggered: root.pwInitialized = true
+    }
+
+    function triggerVolumeOsd(): void {
+        if (!pwInitialized) return;
+        const icon = pwMuted ? "󰖁" : (pwVol < 0.45 ? "󰖀" : "󰕾");
+        stateObj.showOsd(icon, Math.min(1.0, pwVol), pwMuted);
+    }
+
+    onPwVolChanged: triggerVolumeOsd()
+    onPwMutedChanged: triggerVolumeOsd()
+
+    // ==================== WORKFLOW TIME WARP DETECTOR ====================
+    SystemClock {
+        id: workflowClock
+        precision: SystemClock.Minutes
+    }
+
+    function computeDesiredEra(): string {
+        if (pomoTimer.running) {
+            return pomoTimer.mode === "break" ? "past" : "future";
+        }
+        const top = Hyprland.activeToplevel;
+        let cls = "";
+        if (top && top.lastIpcObject && top.lastIpcObject.class) {
+            cls = String(top.lastIpcObject.class).toLowerCase();
+        }
+        if (cls.match(/code|vscodium|antigravity|alacritty|kitty|wezterm|goland|pycharm|intellij|zed|neovim|nvim/)) {
+            return "future";
+        }
+        if (cls.match(/steam|lutris|heroic|discord|retroarch|es-de/)) {
+            return "past";
+        }
+        const hr = workflowClock.date.getHours();
+        if (cls === "" && (hr >= 23 || hr < 6)) {
+            return "past";
+        }
+        return "present";
+    }
+
+    Timer {
+        id: eraDebounce
+        interval: 450
+        repeat: false
+        onTriggered: {
+            Theme.workflowEra = root.computeDesiredEra();
+        }
+    }
+
+    Connections {
+        target: Hyprland
+        function onActiveToplevelChanged(): void { eraDebounce.restart(); }
+    }
+    Connections {
+        target: pomoTimer
+        function onRunningChanged(): void { eraDebounce.restart(); }
+        function onModeChanged(): void { eraDebounce.restart(); }
     }
 
     NotificationService {
         id: notifSvc
     }
 
-    // Per-monitor macOS TopBar
+    // Solid Era-Shifting Wallpaper per monitor
     Variants {
         model: Quickshell.screens
+        WallpaperLayer { }
+    }
 
+    // Empty-Desktop Sonic CD Home Widget per monitor
+    Variants {
+        model: Quickshell.screens
+        HomeWidget { }
+    }
+
+    // Per-monitor TopBar
+    Variants {
+        model: Quickshell.screens
         TopBar {
-            notifService: notifSvc
             shellState: stateObj
         }
     }
 
-    ToastOverlay {
-        service: notifSvc
-        targetScreen: root.activeScreen
-    }
-
-    NotchPopover {
-        id: popover
-        service: notifSvc
-        targetScreen: root.activeScreen
+    // Per-monitor Unified Morphing DynamicNotch
+    Variants {
+        id: notchRep
+        model: Quickshell.screens
+        DynamicNotch {
+            notifService: notifSvc
+            shellState: stateObj
+            focusTimer: pomoTimer
+            targetScreen: root.activeScreen
+        }
     }
 
     ControlCenter {
@@ -94,70 +263,47 @@ ShellRoot {
     }
 
     Spotlight {
-        id: spotlight
         shellState: stateObj
         targetScreen: root.activeScreen
     }
 
     PowerOverlay {
-        id: powerOverlay
         shellState: stateObj
-        targetScreen: root.activeScreen
-    }
-
-    OsdOverlay {
-        id: osd
         targetScreen: root.activeScreen
     }
 
     IpcHandler {
         target: "notch"
 
-        function toggle(): void {
-            stateObj.toggleNotch();
-        }
-
+        function toggle(): void { stateObj.toggleNotch(); }
         function open(): void {
             stateObj.closeAllExcept("notch");
             stateObj.notchOpen = true;
         }
-
-        function close(): void {
-            stateObj.closeAllExcept("");
-        }
-
-        function toggleControlCenter(): void {
-            stateObj.toggleControlCenter();
-        }
-
-        function toggleSpotlight(): void {
-            stateObj.toggleSpotlight();
-        }
-
-        function togglePower(): void {
-            stateObj.togglePower();
-        }
-
+        function close(): void { stateObj.closeAllExcept(""); }
+        function toggleControlCenter(): void { stateObj.toggleControlCenter(); }
+        function toggleSpotlight(): void { stateObj.toggleSpotlight(); }
+        function togglePower(): void { stateObj.togglePower(); }
+        function toggleFocus(): void { pomoTimer.toggle(); }
+        function cycleEra(): void { Theme.cycleEra(); }
+        function setEra(era: string): void { Theme.setEraMode(era); }
         function showBrightnessOsd(percent: int): void {
-            osd.show("󰃠", Math.max(0, Math.min(100, percent)) / 100.0, false);
+            stateObj.showOsd("󰃠", Math.max(0, Math.min(100, percent)) / 100.0, false);
         }
-
-        function toggleDnd(): void {
-            notifSvc.toggleDnd();
-        }
-
-        function clearAll(): void {
-            notifSvc.clearAll();
-        }
-
+        function toggleDnd(): void { notifSvc.toggleDnd(); }
+        function clearAll(): void { notifSvc.clearAll(); }
         function status(): string {
             return JSON.stringify({
+                era: Theme.activeEra,
+                autoEra: Theme.autoEra,
                 count: notifSvc.count,
                 dnd: notifSvc.dnd,
                 popoverOpen: stateObj.notchOpen,
                 controlCenterOpen: stateObj.controlCenterOpen,
                 spotlightOpen: stateObj.spotlightOpen,
-                powerOpen: stateObj.powerOpen
+                powerOpen: stateObj.powerOpen,
+                focusRunning: pomoTimer.running,
+                focusRemaining: pomoTimer.remainingSec
             });
         }
     }

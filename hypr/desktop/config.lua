@@ -2,7 +2,7 @@
 hl.config({
     general = {
         layout = "dwindle",
-        gaps_in = 6,
+        gaps_in = 8,
         gaps_out = { top = 6, right = 10, bottom = 10, left = 10 },
         border_size = 0,
         snap = { enabled = false },
@@ -15,19 +15,19 @@ hl.config({
         force_split = 0,
     },
     decoration = {
-        rounding = 14,
+        rounding = 12,
         rounding_power = 2.0,
-        active_opacity = 0.96,
-        inactive_opacity = 0.90,
+        active_opacity = 0.97,
+        inactive_opacity = 0.91,
         fullscreen_opacity = 1.0,
         dim_inactive = true,
-        dim_strength = 0.06,
+        dim_strength = 0.05,
         shadow = {
             enabled = true,
-            range = 40,
+            range = 36,
             render_power = 3,
-            offset = { 0, 10 },
-            color = "rgba(00000066)",
+            offset = { 0, 8 },
+            color = "rgba(00000070)",
         },
         blur = {
             enabled = true,
@@ -35,8 +35,8 @@ hl.config({
             passes = 3,
             brightness = 0.95,
             contrast = 1.02,
-            vibrancy = 0.08,
-            vibrancy_darkness = 0.10,
+            vibrancy = 0.04,
+            vibrancy_darkness = 0.08,
             noise = 0.0,
             ignore_opacity = true,
             new_optimizations = true,
@@ -57,10 +57,10 @@ hl.curve("macDecel", { type = "bezier", points = {{0.16, 1.0}, {0.30, 1.0}} })
 hl.curve("macSmooth", { type = "bezier", points = {{0.22, 1.0}, {0.36, 1.0}} })
 
 for _, animation in ipairs({
-    { "windowsIn", 2.6, "popin 94%", "macDecel" },
-    { "windowsOut", 2.0, "popin 96%", "macSmooth" },
+    { "windowsIn", 2.6, "popin 95%", "macDecel" },
+    { "windowsOut", 2.0, "popin 97%", "macSmooth" },
     { "windowsMove", 2.6, nil, "macDecel" },
-    { "workspaces", 3.0, "slidefade 15%", "macDecel" },
+    { "workspaces", 3.0, "slidefade 12%", "macDecel" },
     { "fade", 2.0, nil, "macSmooth" },
     { "fadeOut", 1.8, nil, "macSmooth" },
     { "layers", 1.8, "fade", "macSmooth" },

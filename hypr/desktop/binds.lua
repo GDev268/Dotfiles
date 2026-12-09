@@ -20,6 +20,8 @@ hl.bind("SUPER + M", hl.dsp.exit())
 hl.bind("SUPER + SHIFT + M", hl.dsp.exit())
 hl.bind("SUPER + X", hl.dsp.exec_cmd("qs -c gnome-notch ipc call notch togglePower"))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("qs -c gnome-notch ipc call notch toggle"))
+hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("qs -c gnome-notch ipc call notch cycleEra"),
+    { description = "Time Warp: cycle Past / Present / Future era" })
 hl.bind("SUPER + PRINT", hl.dsp.exec_cmd('grim -g "$(slurp)" - | wl-copy'))
 
 -- Workspaces

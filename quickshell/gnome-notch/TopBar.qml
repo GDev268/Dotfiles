@@ -1,12 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Hyprland
-import Quickshell.Bluetooth
-import Quickshell.Networking
-import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import Quickshell.Services.SystemTray
 
@@ -14,13 +12,11 @@ PanelWindow {
     id: bar
 
     required property var modelData
-    required property var notifService
     required property var shellState
 
     readonly property var hyprMonitor: Hyprland.monitorFor(modelData)
     readonly property string monName: hyprMonitor ? hyprMonitor.name : (modelData ? modelData.name : "")
 
-    // Filter workspaces belonging to this monitor, sorted numerically
     readonly property var monitorWorkspaces: {
         const all = Hyprland.workspaces.values;
         if (!all) return [];
@@ -35,13 +31,7 @@ PanelWindow {
         return list;
     }
 
-    readonly property int activeWsIndex: {
-        const activeId = hyprMonitor && hyprMonitor.activeWorkspace ? hyprMonitor.activeWorkspace.id : -1;
-        for (let i = 0; i < monitorWorkspaces.length; i++) {
-            if (monitorWorkspaces[i].id === activeId) return i;
-        }
-        return -1;
-    }
+    readonly property int activeWsId: hyprMonitor && hyprMonitor.activeWorkspace ? hyprMonitor.activeWorkspace.id : -1
 
     readonly property string activeAppTitle: {
         const top = Hyprland.activeToplevel;
@@ -55,44 +45,10 @@ PanelWindow {
         return name.length > 0 ? name.charAt(0).toUpperCase() + name.slice(1) : "";
     }
 
-    readonly property var activePlayer: {
-        const players = Mpris.players.values;
-        if (!players || players.length === 0) return null;
-        for (const p of players) {
-            if (p.playbackState === MprisPlaybackState.Playing) return p;
-        }
-        return players[0];
-    }
-
     readonly property var sink: Pipewire.defaultAudioSink
-    readonly property bool audioMuted: sink && sink.audio ? sink.audio.muted : false
-    readonly property int audioVol: sink && sink.audio ? Math.round(sink.audio.volume * 100) : 0
-
-    readonly property bool btEnabled: Bluetooth.defaultAdapter ? Bluetooth.defaultAdapter.enabled : false
-    readonly property bool netWired: {
-        const devs = Networking.devices.values;
-        if (!devs) return false;
-        for (const d of devs) {
-            if (d.type === DeviceType.Wired && d.connected) return true;
-        }
-        return false;
-    }
-    readonly property bool netWifi: {
-        const devs = Networking.devices.values;
-        if (!devs) return false;
-        for (const d of devs) {
-            if (d.type === DeviceType.Wifi && d.connected) return true;
-        }
-        return false;
-    }
 
     PwObjectTracker {
         objects: [Pipewire.defaultAudioSink]
-    }
-
-    SystemClock {
-        id: clock
-        precision: SystemClock.Minutes
     }
 
     screen: modelData
@@ -108,18 +64,17 @@ PanelWindow {
     WlrLayershell.namespace: "gnome-notch-bar"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    // ==================== LEFT ZONE: WORKSPACES + ACTIVE APP ====================
+    // ==================== LEFT ZONE: BARE MORPHING DOTS + BOLD APP ====================
     RowLayout {
         anchors {
             left: parent.left
             verticalCenter: parent.verticalCenter
-            leftMargin: 12
+            leftMargin: 16
         }
-        spacing: 8
+        spacing: 12
 
-        // Workspace strip with smooth lerped active pill
+        // Bare morphing pill-dot workspaces directly on the bar (zero outer pill)
         Item {
-            id: wsContainer
             implicitWidth: wsRow.implicitWidth
             implicitHeight: 22
 
@@ -133,61 +88,37 @@ PanelWindow {
                 }
             }
 
-            // Sliding active background pill (lerp)
-            Rectangle {
-                id: activeWsPill
-                visible: bar.activeWsIndex >= 0
-                y: 0
-                height: 22
-                radius: 7
-                color: Theme.glassActive
-                x: {
-                    if (bar.activeWsIndex < 0 || bar.activeWsIndex >= wsRepeater.count) return 0;
-                    const item = wsRepeater.itemAt(bar.activeWsIndex);
-                    return item ? item.x : 0;
-                }
-                width: {
-                    if (bar.activeWsIndex < 0 || bar.activeWsIndex >= wsRepeater.count) return 22;
-                    const item = wsRepeater.itemAt(bar.activeWsIndex);
-                    return item ? item.width : 22;
-                }
-
-                Behavior on x { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
-                Behavior on width { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
-            }
-
             Row {
                 id: wsRow
-                spacing: 2
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
 
                 Repeater {
-                    id: wsRepeater
                     model: bar.monitorWorkspaces
 
-                    delegate: Rectangle {
+                    delegate: Item {
                         required property var modelData
-                        required property int index
-                        readonly property bool isActive: index === bar.activeWsIndex
+                        readonly property bool isActive: modelData.id === bar.activeWsId
 
-                        implicitWidth: Math.max(22, wsText.implicitWidth + 12)
-                        height: 22
-                        radius: 7
-                        color: !isActive && wsMouse.containsMouse ? Theme.glassHover : "transparent"
+                        width: isActive ? 20 : (wsDotMouse.containsMouse ? 10 : 5)
+                        height: 20
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on width { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
 
-                        Text {
-                            id: wsText
+                        Rectangle {
                             anchors.centerIn: parent
-                            text: String(modelData.id)
-                            color: isActive ? Theme.fgPrimary : (wsMouse.containsMouse ? Theme.fgPrimary : Theme.fgSecondary)
-                            font.family: Theme.fontUi
-                            font.pixelSize: 12
-                            font.weight: isActive ? Font.DemiBold : Font.Medium
+                            width: parent.width
+                            height: 5
+                            radius: 3
+                            color: isActive
+                                ? Theme.accent
+                                : (wsDotMouse.containsMouse ? Theme.fgPrimary : Theme.fgMuted)
+
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
                         }
 
                         MouseArea {
-                            id: wsMouse
+                            id: wsDotMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: modelData.activate()
@@ -197,13 +128,13 @@ PanelWindow {
             }
         }
 
-        // Bold active app title (macOS style)
+        // Bold active app title
         Rectangle {
             visible: bar.activeAppTitle.length > 0
-            implicitWidth: appTitleText.implicitWidth + 14
+            implicitWidth: appTitleText.implicitWidth + 12
             implicitHeight: 22
             radius: 7
-            color: appMouse.containsMouse ? Theme.glassHover : "transparent"
+            color: appMouse.containsMouse ? Theme.hoverBg : "transparent"
 
             Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
@@ -215,6 +146,7 @@ PanelWindow {
                 font.family: Theme.fontUi
                 font.pixelSize: 12
                 font.weight: Font.Bold
+                Behavior on color { ColorAnimation { duration: Theme.animEra } }
             }
 
             MouseArea {
@@ -226,243 +158,177 @@ PanelWindow {
         }
     }
 
-    // ==================== CENTER ZONE: DYNAMIC OBSIDIAN NOTCH ====================
+    // ==================== RIGHT ZONE: BARE TRAY + CORNER SEMI-NOTCH ====================
+    RowLayout {
+        anchors {
+            right: rightNotch.left
+            verticalCenter: parent.verticalCenter
+            rightMargin: 18
+        }
+        spacing: 8
+
+        Repeater {
+            model: SystemTray.items
+
+            delegate: Item {
+                id: trayItem
+                required property var modelData
+                width: 20
+                height: 22
+
+                IconImage {
+                    anchors.centerIn: parent
+                    implicitSize: 14
+                    source: trayItem.modelData.icon
+                    asynchronous: true
+                }
+
+                QsMenuAnchor {
+                    id: menuAnchor
+                    menu: trayItem.modelData.menu
+                    anchor.window: bar
+                    anchor.item: trayItem
+                    anchor.edges: Edges.Bottom | Edges.Right
+                    anchor.gravity: Edges.Bottom | Edges.Left
+                    anchor.margins.top: 6
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    onClicked: mouse => {
+                        const item = trayItem.modelData;
+                        if (mouse.button === Qt.MiddleButton) {
+                            item.activate();
+                        } else if (item.hasMenu) {
+                            menuAnchor.anchor.updateAnchor();
+                            menuAnchor.open();
+                        } else {
+                            item.activate();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Concave left shoulder for right-corner semi-notch
+    Shape {
+        anchors {
+            right: rightNotch.left
+            top: rightNotch.top
+        }
+        width: 12
+        height: 12
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            strokeWidth: 0
+            strokeColor: "transparent"
+            fillColor: rightNotch.color
+            startX: 0; startY: 0
+            PathLine { x: 12; y: 0 }
+            PathLine { x: 12; y: 12 }
+            PathArc {
+                x: 0; y: 0
+                radiusX: 12; radiusY: 12
+                direction: PathArc.Counterclockwise
+            }
+        }
+    }
+
+    // Top-right corner semi-notch (Stylized Era Initial -> Full Word on hover + Control Center)
     Rectangle {
-        id: notchPill
+        id: rightNotch
         anchors {
             top: parent.top
-            horizontalCenter: parent.horizontalCenter
+            right: parent.right
         }
         height: 30
         topLeftRadius: 0
         topRightRadius: 0
-        bottomLeftRadius: 16
-        bottomRightRadius: 16
-        color: notchHover.hovered || shellState.notchOpen
-            ? Qt.rgba(18 / 255, 21 / 255, 28 / 255, 0.90)
-            : Theme.glassDeep
+        bottomLeftRadius: 14
+        bottomRightRadius: 0
+        color: Theme.deepBg
 
-        readonly property int padH: notchHover.hovered || shellState.notchOpen ? 20 : 16
-        implicitWidth: notchContent.implicitWidth + padH * 2
+        readonly property bool expanded: rightHover.hovered || shellState.controlCenterOpen
+        implicitWidth: rightRow.implicitWidth + 24
 
-        Behavior on implicitWidth { NumberAnimation { duration: Theme.animNormal; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on implicitWidth { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Theme.animEra } }
 
-        HoverHandler { id: notchHover }
+        HoverHandler { id: rightHover }
+
+        WheelHandler {
+            onWheel: event => {
+                if (!bar.sink || !bar.sink.audio) return;
+                const delta = event.angleDelta.y > 0 ? 0.05 : -0.05;
+                bar.sink.audio.volume = Math.max(0.0, Math.min(1.5, bar.sink.audio.volume + delta));
+            }
+        }
 
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
             onClicked: mouse => {
                 if (mouse.button === Qt.RightButton) {
-                    notifService.toggleDnd();
-                } else if (mouse.button === Qt.MiddleButton && bar.activePlayer && bar.activePlayer.canTogglePlaying) {
-                    bar.activePlayer.togglePlaying();
+                    shellState.togglePower();
+                } else if (mouse.button === Qt.MiddleButton) {
+                    Theme.cycleEra();
                 } else {
-                    shellState.toggleNotch();
+                    shellState.toggleControlCenter();
                 }
             }
         }
 
         RowLayout {
-            id: notchContent
+            id: rightRow
             anchors.centerIn: parent
-            spacing: 10
+            spacing: 8
 
-            // Compact MPRIS track (auto-hides when nothing playing)
-            RowLayout {
-                visible: bar.activePlayer !== null && bar.activePlayer.playbackState !== MprisPlaybackState.Stopped
-                spacing: 5
-
-                Text {
-                    text: bar.activePlayer && bar.activePlayer.playbackState === MprisPlaybackState.Playing ? "󰎈" : "󰏤"
-                    color: bar.activePlayer && bar.activePlayer.playbackState === MprisPlaybackState.Playing ? Theme.frost : Theme.fgMuted
-                    font.family: Theme.fontIcon
-                    font.pixelSize: 12
-                }
+            // Stylized Era Initial + Lerping Remainder Word
+            Row {
+                spacing: 0
+                Layout.alignment: Qt.AlignVCenter
 
                 Text {
-                    Layout.maximumWidth: 145
-                    text: bar.activePlayer ? (bar.activePlayer.trackTitle || "") : ""
-                    color: bar.activePlayer && bar.activePlayer.playbackState === MprisPlaybackState.Playing ? Theme.fgPrimary : Theme.fgSecondary
+                    text: Theme.eraInitial
+                    color: Theme.accent
                     font.family: Theme.fontUi
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
+                    font.pixelSize: 13
+                    font.weight: Font.Bold
+                    Behavior on color { ColorAnimation { duration: Theme.animEra } }
                 }
 
-                Rectangle {
-                    implicitWidth: 1
-                    implicitHeight: 11
-                    color: Theme.hairline
+                Item {
+                    clip: true
+                    height: restTxt.implicitHeight
+                    implicitWidth: rightNotch.expanded ? restTxt.implicitWidth : 0
+                    opacity: rightNotch.expanded ? 1.0 : 0.0
+
+                    Behavior on implicitWidth { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 160 } }
+
+                    Text {
+                        id: restTxt
+                        text: Theme.eraRest
+                        color: Theme.fgSecondary
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
+                        font.letterSpacing: 1.0
+                        anchors.baseline: undefined
+                        y: 2
+                    }
                 }
             }
 
-            // Clock
             Text {
-                text: Qt.formatDateTime(clock.date, "ddd MMM d  HH:mm")
-                color: Theme.fgPrimary
-                font.family: Theme.fontUi
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
-            }
-
-            // Notification / DND icon colored by unread level (no number outside)
-            Text {
-                text: notifService.dnd ? "󰂛" : "󰂚"
-                color: {
-                    if (notifService.dnd) return Theme.fgMuted;
-                    if (notifService.count <= 0) return Theme.fgSecondary;
-                    if (notifService.hasCritical || notifService.count >= 6) return "#ff453a";
-                    if (notifService.count >= 3) return "#ff9f0a";
-                    return "#409cff";
-                }
+                text: "󰕮"
+                color: shellState.controlCenterOpen ? Theme.accent : Theme.fgSecondary
                 font.family: Theme.fontIcon
                 font.pixelSize: 13
-
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
-            }
-        }
-    }
-
-    // ==================== RIGHT ZONE: TRAY + STATUS CLUSTER ====================
-    RowLayout {
-        anchors {
-            right: parent.right
-            verticalCenter: parent.verticalCenter
-            rightMargin: 12
-        }
-        spacing: 6
-
-        // SystemTray
-        Row {
-            visible: SystemTray.items.values.length > 0
-            spacing: 6
-
-            Repeater {
-                model: SystemTray.items
-
-                delegate: Item {
-                    id: trayItem
-                    required property var modelData
-                    width: 20
-                    height: 22
-
-                    IconImage {
-                        anchors.centerIn: parent
-                        implicitSize: 14
-                        source: trayItem.modelData.icon
-                        asynchronous: true
-                    }
-
-                    QsMenuAnchor {
-                        id: menuAnchor
-                        menu: trayItem.modelData.menu
-                        anchor.window: bar
-                        anchor.item: trayItem
-                        anchor.edges: Edges.Bottom | Edges.Right
-                        anchor.gravity: Edges.Bottom | Edges.Left
-                        anchor.margins.top: 6
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                        onClicked: mouse => {
-                            const item = trayItem.modelData;
-                            if (mouse.button === Qt.MiddleButton) {
-                                item.activate();
-                            } else if (item.hasMenu) {
-                                menuAnchor.anchor.updateAnchor();
-                                menuAnchor.open();
-                            } else {
-                                item.activate();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Unified status pill (scroll for volume, click for Control Center)
-        Rectangle {
-            implicitWidth: statusRow.implicitWidth + 14
-            implicitHeight: 22
-            radius: 7
-            color: ccHover.hovered || shellState.controlCenterOpen ? Theme.glassActive : "transparent"
-
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
-            HoverHandler { id: ccHover }
-
-            WheelHandler {
-                onWheel: event => {
-                    if (!bar.sink || !bar.sink.audio) return;
-                    const delta = event.angleDelta.y > 0 ? 0.05 : -0.05;
-                    bar.sink.audio.volume = Math.max(0.0, Math.min(1.5, bar.sink.audio.volume + delta));
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                onClicked: mouse => {
-                    if (mouse.button === Qt.MiddleButton && bar.sink && bar.sink.audio) {
-                        bar.sink.audio.muted = !bar.sink.audio.muted;
-                    } else if (mouse.button === Qt.RightButton) {
-                        shellState.togglePower();
-                    } else {
-                        shellState.toggleControlCenter();
-                    }
-                }
-            }
-
-            RowLayout {
-                id: statusRow
-                anchors.centerIn: parent
-                spacing: 9
-
-                // Volume
-                RowLayout {
-                    spacing: 4
-                    Text {
-                        text: bar.audioMuted ? "󰖁" : (bar.audioVol < 45 ? "󰖀" : "󰕾")
-                        color: bar.audioMuted ? Theme.fgMuted : Theme.fgPrimary
-                        font.family: Theme.fontIcon
-                        font.pixelSize: 13
-                    }
-                    Text {
-                        text: bar.audioMuted ? "muted" : bar.audioVol + "%"
-                        color: bar.audioMuted ? Theme.fgMuted : Theme.fgSecondary
-                        font.family: Theme.fontUi
-                        font.pixelSize: 11
-                        font.weight: Font.Medium
-                    }
-                }
-
-                // Bluetooth
-                Text {
-                    text: ""
-                    color: bar.btEnabled ? Theme.fgPrimary : Theme.fgMuted
-                    font.family: Theme.fontIcon
-                    font.pixelSize: 12
-                }
-
-                // Network
-                Text {
-                    text: bar.netWired ? "󰈀" : (bar.netWifi ? "" : "󰤭")
-                    color: (bar.netWired || bar.netWifi) ? Theme.fgPrimary : Theme.fgMuted
-                    font.family: Theme.fontIcon
-                    font.pixelSize: 12
-                }
-
-                // Control Center toggle glyph
-                Text {
-                    text: "󰕮"
-                    color: shellState.controlCenterOpen ? Theme.frost : Theme.fgSecondary
-                    font.family: Theme.fontIcon
-                    font.pixelSize: 13
-                }
             }
         }
     }

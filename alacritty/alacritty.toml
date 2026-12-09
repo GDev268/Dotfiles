@@ -15,16 +15,16 @@ style = { shape = "Block", blinking = "Off" }
 transparent_background_colors = true
 
 [colors.primary]
-background = "#0c0e12"
-foreground = "#e6eaf0"
+background = "#0A0C12"
+foreground = "#E8ECF4"
 
 [colors.cursor]
-text = "#0c0e12"
-cursor = "#e6eaf0"
+text = "#0A0C12"
+cursor = "#9FB4D6"
 
 [colors.selection]
-text = "#0c0e12"
-background = "#e6eaf0"
+text = "#0A0C12"
+background = "#9FB4D6"
 
 [colors.normal]
 black = "#151b22"

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Bluetooth
@@ -17,6 +18,15 @@ PanelWindow {
     property bool showing: shellState.controlCenterOpen
     property real animProgress: 0.0
     property real lastFocusClearMs: 0
+
+    property int cpuPercent: 0
+    property int ramPercent: 0
+    property real prevCpuTotal: 0
+    property real prevCpuIdle: 0
+
+    property string weatherTemp: "--°"
+    property string weatherIcon: "󰖐"
+    property string weatherDesc: "Weather"
 
     readonly property var sink: Pipewire.defaultAudioSink
     readonly property bool audioMuted: sink && sink.audio ? sink.audio.muted : false
@@ -46,6 +56,44 @@ PanelWindow {
         objects: [Pipewire.defaultAudioSink]
     }
 
+    function mapWmoIcon(code: int): var {
+        if (code === 0) return { icon: "󰖙", desc: "Clear" };
+        if (code <= 3) return { icon: "󰖕", desc: "Cloudy" };
+        if (code <= 48) return { icon: "󰖑", desc: "Fog" };
+        if (code <= 67 || (code >= 80 && code <= 82)) return { icon: "󰖗", desc: "Rain" };
+        if (code <= 77 || (code >= 85 && code <= 86)) return { icon: "󰖘", desc: "Snow" };
+        if (code >= 95) return { icon: "󰖓", desc: "Storm" };
+        return { icon: "󰖐", desc: "Cloudy" };
+    }
+
+    function refreshStats(): void {
+        if (!statsProc.running) statsProc.running = true;
+    }
+
+    function refreshWeather(): void {
+        if (!weatherProc.running) weatherProc.running = true;
+    }
+
+    function openNetworkApp(): void {
+        shellState.controlCenterOpen = false;
+        Quickshell.execDetached(["nm-connection-editor"]);
+    }
+
+    function openBluetoothApp(): void {
+        shellState.controlCenterOpen = false;
+        Quickshell.execDetached(["alacritty", "--title", "tui_menu", "-e", "/home/gpc/.cargo/bin/bluetui"]);
+    }
+
+    function openBtop(): void {
+        shellState.controlCenterOpen = false;
+        Quickshell.execDetached(["alacritty", "--title", "tui_menu", "-e", "btop"]);
+    }
+
+    function openAudioMixer(): void {
+        shellState.controlCenterOpen = false;
+        Quickshell.execDetached(["alacritty", "--title", "tui_menu", "-e", "/home/gpc/.local/bin/pulsemixer"]);
+    }
+
     screen: targetScreen
     visible: showing || animProgress > 0.01
     color: "transparent"
@@ -65,7 +113,7 @@ PanelWindow {
     WlrLayershell.namespace: "gnome-notch-cc"
     WlrLayershell.keyboardFocus: shellState.controlCenterOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    implicitWidth: 308
+    implicitWidth: 332
     implicitHeight: ccCol.implicitHeight + 48
 
     Connections {
@@ -73,12 +121,32 @@ PanelWindow {
         function onControlCenterOpenChanged(): void {
             if (shellState.controlCenterOpen) {
                 root.showing = true;
+                root.refreshStats();
                 keyScope.forceActiveFocus();
                 openAnim.restart();
             } else {
                 closeAnim.restart();
             }
         }
+    }
+
+    Component.onCompleted: {
+        refreshWeather();
+        refreshStats();
+    }
+
+    Timer {
+        interval: 2000
+        repeat: true
+        running: shellState.controlCenterOpen
+        onTriggered: root.refreshStats()
+    }
+
+    Timer {
+        interval: 1800000
+        repeat: true
+        running: true
+        onTriggered: root.refreshWeather()
     }
 
     NumberAnimation {
@@ -115,6 +183,62 @@ PanelWindow {
         }
     }
 
+    Process {
+        id: statsProc
+        command: ["sh", "-c", "head -n1 /proc/stat; awk '/MemTotal|MemAvailable/ {print $1, $2}' /proc/meminfo"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = (this.text || "").trim().split("\n");
+                if (lines.length >= 3) {
+                    const parts = lines[0].trim().split(/\s+/);
+                    if (parts.length >= 5) {
+                        const user = Number(parts[1]) || 0;
+                        const nice = Number(parts[2]) || 0;
+                        const sys = Number(parts[3]) || 0;
+                        const idle = Number(parts[4]) || 0;
+                        const iowait = Number(parts[5]) || 0;
+                        const total = user + nice + sys + idle + iowait + (Number(parts[6]) || 0) + (Number(parts[7]) || 0);
+                        const idleAll = idle + iowait;
+                        if (root.prevCpuTotal > 0 && total > root.prevCpuTotal) {
+                            const dt = total - root.prevCpuTotal;
+                            const di = idleAll - root.prevCpuIdle;
+                            root.cpuPercent = Math.max(0, Math.min(100, Math.round(((dt - di) / dt) * 100)));
+                        }
+                        root.prevCpuTotal = total;
+                        root.prevCpuIdle = idleAll;
+                    }
+                    let memTotal = 0;
+                    let memAvail = 0;
+                    for (let i = 1; i < lines.length; i++) {
+                        if (lines[i].startsWith("MemTotal:")) memTotal = Number(lines[i].split(/\s+/)[1]) || 0;
+                        if (lines[i].startsWith("MemAvailable:")) memAvail = Number(lines[i].split(/\s+/)[1]) || 0;
+                    }
+                    if (memTotal > 0) {
+                        root.ramPercent = Math.max(0, Math.min(100, Math.round(((memTotal - memAvail) / memTotal) * 100)));
+                    }
+                }
+            }
+        }
+    }
+
+    Process {
+        id: weatherProc
+        command: ["curl", "-fsS", "--max-time", "5", "https://api.open-meteo.com/v1/forecast?latitude=41.408&longitude=-8.519&current=temperature_2m,weather_code"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(this.text || "{}");
+                    if (data.current) {
+                        root.weatherTemp = Math.round(data.current.temperature_2m) + "°";
+                        const mapped = root.mapWmoIcon(Number(data.current.weather_code));
+                        root.weatherIcon = mapped.icon;
+                        root.weatherDesc = mapped.desc;
+                    }
+                } catch (e) {}
+            }
+        }
+    }
+
     FocusScope {
         id: keyScope
         anchors.fill: parent
@@ -128,14 +252,15 @@ PanelWindow {
                 top: parent.top
                 leftMargin: 6
                 rightMargin: 6
-                topMargin: 4 + (1.0 - root.animProgress) * -12
+                topMargin: 4 + (1.0 - root.animProgress) * -10
             }
             height: ccCol.implicitHeight + 32
-            radius: 20
-            color: Theme.glassSurface
+            radius: 16
+            color: Theme.surfaceBg
             opacity: root.animProgress
             transformOrigin: Item.TopRight
-            scale: 0.94 + 0.06 * root.animProgress
+            scale: 0.95 + 0.05 * root.animProgress
+            Behavior on color { ColorAnimation { duration: Theme.animEra } }
 
             ColumnLayout {
                 id: ccCol
@@ -147,51 +272,203 @@ PanelWindow {
                 }
                 spacing: 12
 
-                // Quick connectivity & DND tiles (borderless)
-                GridLayout {
+                // Time Warp Era Switcher
+                ColumnLayout {
                     Layout.fillWidth: true
-                    columns: 2
-                    rowSpacing: 8
-                    columnSpacing: 8
+                    spacing: 6
 
-                    // Network tile
-                    Rectangle {
+                    RowLayout {
                         Layout.fillWidth: true
-                        implicitHeight: 54
-                        radius: 14
-                        color: (root.netWired || root.wifiEnabled)
-                            ? (netMouse.containsMouse ? Theme.glassActive : Theme.glassTileHover)
-                            : (netMouse.containsMouse ? Theme.glassHover : Theme.glassTile)
+                        Text {
+                            text: "TIME WARP ERA"
+                            color: Theme.fgSecondary
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            font.letterSpacing: 1.2
+                        }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: (Theme.autoEra ? "AUTO · " : "") + Theme.eraLabel
+                            color: Theme.accent
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                        }
+                    }
 
-                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
 
-                        RowLayout {
-                            anchors {
-                                fill: parent
-                                leftMargin: 12
-                                rightMargin: 10
-                            }
-                            spacing: 10
+                        Repeater {
+                            model: [
+                                { id: "auto", label: "AUTO" },
+                                { id: "past", label: "PAST" },
+                                { id: "present", label: "PRESENT" },
+                                { id: "future", label: "FUTURE" }
+                            ]
 
-                            Rectangle {
-                                implicitWidth: 30
-                                implicitHeight: 30
-                                radius: 15
-                                color: (root.netWired || root.wifiEnabled) ? Theme.frost : Theme.glassHover
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool selected: (modelData.id === "auto" && Theme.autoEra)
+                                    || (!Theme.autoEra && Theme.manualEra === modelData.id)
+
+                                Layout.fillWidth: true
+                                implicitHeight: 28
+                                radius: 8
+                                color: selected ? Theme.accent : (eraM.containsMouse ? Theme.hoverBg : Theme.tileBg)
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: root.netWired ? "󰈀" : (root.wifiEnabled ? "" : "󰤭")
-                                    color: (root.netWired || root.wifiEnabled) ? Theme.frostInk : Theme.fgSecondary
-                                    font.family: Theme.fontIcon
-                                    font.pixelSize: 13
+                                    text: modelData.label
+                                    color: selected ? Theme.accentInk : Theme.fgSecondary
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
+                                    font.weight: selected ? Font.Bold : Font.Normal
+                                }
+
+                                MouseArea {
+                                    id: eraM
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: Theme.setEraMode(modelData.id)
                                 }
                             }
+                        }
+                    }
+                }
 
-                            ColumnLayout {
+                // Weather + Telemetry Row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 54
+                        radius: 10
+                        color: Theme.tileBg
+
+                        ColumnLayout {
+                            anchors {
+                                fill: parent
+                                margins: 10
+                            }
+                            spacing: 1
+
+                            Text {
+                                text: "FAMALICÃO · PT"
+                                color: Theme.fgMuted
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                font.letterSpacing: 1.0
+                            }
+                            RowLayout {
+                                spacing: 6
+                                Text {
+                                    text: root.weatherIcon
+                                    color: Theme.accent
+                                    font.family: Theme.fontIcon
+                                    font.pixelSize: 15
+                                }
+                                Text {
+                                    text: root.weatherTemp
+                                    color: Theme.fgPrimary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 16
+                                    font.weight: Font.Bold
+                                }
+                                Text {
+                                    text: root.weatherDesc
+                                    color: Theme.fgSecondary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        implicitWidth: 116
+                        implicitHeight: 54
+                        radius: 10
+                        color: sysMonMouse.containsMouse ? Theme.hoverBg : Theme.tileBg
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                        MouseArea {
+                            id: sysMonMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: root.openBtop()
+                        }
+
+                        ColumnLayout {
+                            anchors {
+                                fill: parent
+                                margins: 10
+                            }
+                            spacing: 2
+
+                            RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 0
+                                Text { text: "CPU"; color: Theme.fgMuted; font.family: Theme.fontMono; font.pixelSize: 9 }
+                                Item { Layout.fillWidth: true }
+                                Text { text: root.cpuPercent + "%"; color: Theme.fgPrimary; font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Bold }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { text: "RAM"; color: Theme.fgMuted; font.family: Theme.fontMono; font.pixelSize: 9 }
+                                Item { Layout.fillWidth: true }
+                                Text { text: root.ramPercent + "%"; color: Theme.fgPrimary; font.family: Theme.fontMono; font.pixelSize: 10; font.weight: Font.Bold }
+                            }
+                        }
+                    }
+                }
 
+                // Connectivity & DND (Tap = Toggle, Hold 450ms or Right-Click = Open Settings App)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    // Wi-Fi / Network
+                    Rectangle {
+                        id: netTile
+                        Layout.fillWidth: true
+                        implicitHeight: 54
+                        radius: 10
+                        clip: true
+                        color: (root.netWired || root.wifiEnabled)
+                            ? (netMouse.containsMouse ? Theme.activeBg : Theme.accentSoft)
+                            : (netMouse.containsMouse ? Theme.hoverBg : Theme.tileBg)
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                        property real holdProg: 0.0
+                        NumberAnimation {
+                            id: netHoldAnim
+                            target: netTile
+                            property: "holdProg"
+                            from: 0.0; to: 1.0
+                            duration: 450
+                            onFinished: {
+                                netTile.holdProg = 0.0;
+                                root.openNetworkApp();
+                            }
+                        }
+
+                        Column {
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
+                                leftMargin: 10
+                                rightMargin: 10
+                            }
+                            spacing: 3
+
+                            RowLayout {
+                                width: parent.width
                                 Text {
                                     text: root.netWired ? "Ethernet" : "Wi-Fi"
                                     color: Theme.fgPrimary
@@ -199,14 +476,26 @@ PanelWindow {
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
+                                    Layout.fillWidth: true
                                 }
-                                Text {
-                                    text: root.netWired ? "Connected" : (root.wifiEnabled ? "On" : "Off")
-                                    color: Theme.fgSecondary
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 10
+                                Rectangle {
+                                    width: 6; height: 6; radius: 3
+                                    color: (root.netWired || root.wifiEnabled) ? Theme.accent : Theme.fgMuted
                                 }
                             }
+                            Text {
+                                text: root.netWired ? "Connected" : (root.wifiEnabled ? "On · Hold cfg" : "Off")
+                                color: Theme.fgSecondary
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                            }
+                        }
+
+                        Rectangle {
+                            anchors { left: parent.left; bottom: parent.bottom }
+                            height: 2
+                            width: parent.width * netTile.holdProg
+                            color: Theme.accent
                         }
 
                         MouseArea {
@@ -214,10 +503,26 @@ PanelWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            property bool held: false
+                            onPressed: mouse => {
+                                held = false;
+                                if (mouse.button === Qt.LeftButton) netHoldAnim.restart();
+                            }
+                            onReleased: {
+                                if (netHoldAnim.running) {
+                                    netHoldAnim.stop();
+                                    netTile.holdProg = 0.0;
+                                }
+                            }
+                            onCanceled: {
+                                netHoldAnim.stop();
+                                netTile.holdProg = 0.0;
+                            }
+                            onPressAndHold: held = true
                             onClicked: mouse => {
+                                if (held) return;
                                 if (mouse.button === Qt.RightButton || root.netWired) {
-                                    shellState.controlCenterOpen = false;
-                                    Quickshell.execDetached(["nm-connection-editor"]);
+                                    root.openNetworkApp();
                                 } else {
                                     Networking.wifiEnabled = !Networking.wifiEnabled;
                                 }
@@ -225,58 +530,69 @@ PanelWindow {
                         }
                     }
 
-                    // Bluetooth tile
+                    // Bluetooth
                     Rectangle {
+                        id: btTile
                         Layout.fillWidth: true
                         implicitHeight: 54
-                        radius: 14
+                        radius: 10
+                        clip: true
                         color: root.btEnabled
-                            ? (btMouse.containsMouse ? Theme.glassActive : Theme.glassTileHover)
-                            : (btMouse.containsMouse ? Theme.glassHover : Theme.glassTile)
-
+                            ? (btMouse.containsMouse ? Theme.activeBg : Theme.accentSoft)
+                            : (btMouse.containsMouse ? Theme.hoverBg : Theme.tileBg)
                         Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
-                        RowLayout {
+                        property real holdProg: 0.0
+                        NumberAnimation {
+                            id: btHoldAnim
+                            target: btTile
+                            property: "holdProg"
+                            from: 0.0; to: 1.0
+                            duration: 450
+                            onFinished: {
+                                btTile.holdProg = 0.0;
+                                root.openBluetoothApp();
+                            }
+                        }
+
+                        Column {
                             anchors {
-                                fill: parent
-                                leftMargin: 12
+                                left: parent.left
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
+                                leftMargin: 10
                                 rightMargin: 10
                             }
-                            spacing: 10
+                            spacing: 3
 
-                            Rectangle {
-                                implicitWidth: 30
-                                implicitHeight: 30
-                                radius: 15
-                                color: root.btEnabled ? Theme.frost : Theme.glassHover
-
+                            RowLayout {
+                                width: parent.width
                                 Text {
-                                    anchors.centerIn: parent
-                                    text: ""
-                                    color: root.btEnabled ? Theme.frostInk : Theme.fgSecondary
-                                    font.family: Theme.fontIcon
-                                    font.pixelSize: 13
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-
-                                Text {
-                                    text: "Bluetooth"
+                                    text: "BT"
                                     color: Theme.fgPrimary
                                     font.family: Theme.fontUi
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
+                                    Layout.fillWidth: true
                                 }
-                                Text {
-                                    text: !root.btEnabled ? "Off" : (root.btConnectedCount > 0 ? root.btConnectedCount + " connected" : "On")
-                                    color: Theme.fgSecondary
-                                    font.family: Theme.fontUi
-                                    font.pixelSize: 10
+                                Rectangle {
+                                    width: 6; height: 6; radius: 3
+                                    color: root.btEnabled ? Theme.accent : Theme.fgMuted
                                 }
                             }
+                            Text {
+                                text: !root.btEnabled ? "Off" : (root.btConnectedCount > 0 ? root.btConnectedCount + " active" : "On · Hold cfg")
+                                color: Theme.fgSecondary
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                            }
+                        }
+
+                        Rectangle {
+                            anchors { left: parent.left; bottom: parent.bottom }
+                            height: 2
+                            width: parent.width * btTile.holdProg
+                            color: Theme.accent
                         }
 
                         MouseArea {
@@ -284,88 +600,130 @@ PanelWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            property bool held: false
+                            onPressed: mouse => {
+                                held = false;
+                                if (mouse.button === Qt.LeftButton) btHoldAnim.restart();
+                            }
+                            onReleased: {
+                                if (btHoldAnim.running) {
+                                    btHoldAnim.stop();
+                                    btTile.holdProg = 0.0;
+                                }
+                            }
+                            onCanceled: {
+                                btHoldAnim.stop();
+                                btTile.holdProg = 0.0;
+                            }
+                            onPressAndHold: held = true
                             onClicked: mouse => {
+                                if (held) return;
                                 if (mouse.button === Qt.RightButton) {
-                                    shellState.controlCenterOpen = false;
-                                    Quickshell.execDetached(["gnome-control-center", "bluetooth"]);
+                                    root.openBluetoothApp();
                                 } else if (root.btAdapter) {
                                     root.btAdapter.enabled = !root.btAdapter.enabled;
                                 }
                             }
                         }
                     }
-                }
 
-                // Do Not Disturb wide tile
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 46
-                    radius: 14
-                    color: notifService.dnd
-                        ? (dndMouse.containsMouse ? Theme.glassActive : Theme.glassTileHover)
-                        : (dndMouse.containsMouse ? Theme.glassHover : Theme.glassTile)
+                    // DND
+                    Rectangle {
+                        implicitWidth: 74
+                        implicitHeight: 54
+                        radius: 10
+                        color: notifService.dnd
+                            ? (dndMouse.containsMouse ? Theme.activeBg : Theme.accentSoft)
+                            : (dndMouse.containsMouse ? Theme.hoverBg : Theme.tileBg)
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
-                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Column {
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
+                                leftMargin: 10
+                                rightMargin: 10
+                            }
+                            spacing: 3
 
-                    RowLayout {
-                        anchors {
-                            fill: parent
-                            leftMargin: 12
-                            rightMargin: 12
-                        }
-                        spacing: 10
-
-                        Rectangle {
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            radius: 14
-                            color: notifService.dnd ? Theme.frost : Theme.glassHover
-
+                            RowLayout {
+                                width: parent.width
+                                Text {
+                                    text: "DND"
+                                    color: Theme.fgPrimary
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    Layout.fillWidth: true
+                                }
+                                Rectangle {
+                                    width: 6; height: 6; radius: 3
+                                    color: notifService.dnd ? Theme.accent : Theme.fgMuted
+                                }
+                            }
                             Text {
-                                anchors.centerIn: parent
-                                text: notifService.dnd ? "󰂛" : "󰂚"
-                                color: notifService.dnd ? Theme.frostInk : Theme.fgSecondary
-                                font.family: Theme.fontIcon
-                                font.pixelSize: 13
+                                text: notifService.dnd ? "On" : "Off"
+                                color: Theme.fgSecondary
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
                             }
                         }
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Do Not Disturb"
-                            color: Theme.fgPrimary
-                            font.family: Theme.fontUi
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
+                        MouseArea {
+                            id: dndMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: notifService.toggleDnd()
                         }
+                    }
+                }
 
-                        Text {
-                            text: notifService.dnd ? "On" : "Off"
-                            color: Theme.fgSecondary
-                            font.family: Theme.fontUi
-                            font.pixelSize: 11
+                // Sound Output (Drag slider, tap icon to mute, Hold 450ms or Mixer button to open pulsemixer)
+                Rectangle {
+                    id: soundTile
+                    Layout.fillWidth: true
+                    implicitHeight: 62
+                    radius: 10
+                    clip: true
+                    color: Theme.tileBg
+
+                    property real holdProg: 0.0
+                    NumberAnimation {
+                        id: soundHoldAnim
+                        target: soundTile
+                        property: "holdProg"
+                        from: 0.0; to: 1.0
+                        duration: 450
+                        onFinished: {
+                            soundTile.holdProg = 0.0;
+                            root.openAudioMixer();
                         }
                     }
 
                     MouseArea {
-                        id: dndMouse
                         anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: notifService.toggleDnd()
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onPressed: mouse => {
+                            if (mouse.button === Qt.LeftButton) soundHoldAnim.restart();
+                            else if (mouse.button === Qt.RightButton) root.openAudioMixer();
+                        }
+                        onReleased: {
+                            if (soundHoldAnim.running) {
+                                soundHoldAnim.stop();
+                                soundTile.holdProg = 0.0;
+                            }
+                        }
+                        onCanceled: {
+                            soundHoldAnim.stop();
+                            soundTile.holdProg = 0.0;
+                        }
                     }
-                }
-
-                // Sound slider (borderless glass track + lerped fill)
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 62
-                    radius: 14
-                    color: Theme.glassTile
 
                     ColumnLayout {
                         anchors {
                             fill: parent
-                            margins: 12
+                            margins: 11
                         }
                         spacing: 8
 
@@ -373,21 +731,21 @@ PanelWindow {
                             Layout.fillWidth: true
 
                             Text {
-                                text: "Sound"
+                                text: "SOUND OUTPUT"
                                 color: Theme.fgSecondary
-                                font.family: Theme.fontUi
-                                font.pixelSize: 11
-                                font.weight: Font.DemiBold
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                font.letterSpacing: 1.0
                             }
 
                             Item { Layout.fillWidth: true }
 
                             Text {
-                                text: root.audioMuted ? "Muted" : Math.round(root.audioVol * 100) + "%"
+                                text: root.audioMuted ? "MUTED" : Math.round(root.audioVol * 100) + "%"
                                 color: Theme.fgPrimary
-                                font.family: Theme.fontUi
-                                font.pixelSize: 11
-                                font.weight: Font.Medium
+                                font.family: Theme.fontMono
+                                font.pixelSize: 10
+                                font.weight: Font.Bold
                             }
                         }
 
@@ -396,21 +754,17 @@ PanelWindow {
                             spacing: 10
 
                             Rectangle {
-                                implicitWidth: 22
-                                implicitHeight: 22
-                                radius: 11
-                                color: muteMouse.containsMouse ? Theme.glassHover : "transparent"
-
+                                implicitWidth: 22; implicitHeight: 22; radius: 7
+                                color: muteM.containsMouse ? Theme.hoverBg : "transparent"
                                 Text {
                                     anchors.centerIn: parent
                                     text: root.audioMuted ? "󰖁" : (root.audioVol < 0.45 ? "󰖀" : "󰕾")
-                                    color: root.audioMuted ? Theme.fgMuted : Theme.fgPrimary
+                                    color: root.audioMuted ? Theme.fgMuted : Theme.accent
                                     font.family: Theme.fontIcon
                                     font.pixelSize: 13
                                 }
-
                                 MouseArea {
-                                    id: muteMouse
+                                    id: muteM
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     onClicked: {
@@ -421,20 +775,31 @@ PanelWindow {
                                 }
                             }
 
-                            Rectangle {
-                                id: volTrack
+                            Item {
                                 Layout.fillWidth: true
                                 implicitHeight: 16
-                                radius: 8
-                                color: Theme.glassHover
 
                                 Rectangle {
-                                    height: parent.height
-                                    radius: 8
-                                    color: root.audioMuted ? Theme.fgMuted : Theme.frost
-                                    width: Math.max(16, Math.min(parent.width, parent.width * Math.min(1.0, root.audioVol)))
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width
+                                    height: 6
+                                    radius: 3
+                                    color: Theme.hoverBg
 
-                                    Behavior on width { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                                    Rectangle {
+                                        height: parent.height
+                                        radius: 3
+                                        color: root.audioMuted ? Theme.fgMuted : Theme.accent
+                                        width: parent.width * Math.min(1.0, root.audioVol)
+                                        Behavior on width { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+                                    }
+                                }
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: Math.max(0, Math.min(parent.width - width, parent.width * Math.min(1.0, root.audioVol) - width / 2))
+                                    width: 12; height: 12; radius: 6
+                                    color: Theme.fgPrimary
                                 }
 
                                 MouseArea {
@@ -446,62 +811,49 @@ PanelWindow {
                                         root.sink.audio.volume = ratio;
                                     }
                                     onPressed: mouse => setFromX(mouse.x)
-                                    onPositionChanged: mouse => {
-                                        if (pressed) setFromX(mouse.x);
-                                    }
+                                    onPositionChanged: mouse => { if (pressed) setFromX(mouse.x); }
                                 }
+                            }
+
+                            Rectangle {
+                                implicitWidth: mixTxt.implicitWidth + 10; implicitHeight: 20; radius: 6
+                                color: mixM.containsMouse ? Theme.hoverBg : "transparent"
+                                Text { id: mixTxt; anchors.centerIn: parent; text: "Mixer"; color: Theme.fgSecondary; font.family: Theme.fontMono; font.pixelSize: 9 }
+                                MouseArea { id: mixM; anchors.fill: parent; hoverEnabled: true; onClicked: root.openAudioMixer() }
                             }
                         }
                     }
+
+                    Rectangle {
+                        anchors { left: parent.left; bottom: parent.bottom }
+                        height: 2
+                        width: parent.width * soundTile.holdProg
+                        color: Theme.accent
+                    }
                 }
 
-                // Minimal bottom actions
+                // Bottom quick row
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
 
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: 34
-                        radius: 10
-                        color: mixerMouse.containsMouse ? Theme.glassTileHover : Theme.glassTile
+                        implicitHeight: 32
+                        radius: 8
+                        color: pwrBtnM.containsMouse ? Theme.hoverBg : Theme.tileBg
 
                         Text {
                             anchors.centerIn: parent
-                            text: "󰓃  Audio Mixer"
-                            color: Theme.fgSecondary
+                            text: "⏻  Power Menu"
+                            color: pwrBtnM.containsMouse ? Theme.fgPrimary : Theme.fgSecondary
                             font.family: Theme.fontUi
                             font.pixelSize: 11
                             font.weight: Font.Medium
                         }
 
                         MouseArea {
-                            id: mixerMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                shellState.controlCenterOpen = false;
-                                Quickshell.execDetached(["alacritty", "--title", "tui_menu", "-e", "/home/gpc/.local/bin/pulsemixer"]);
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        implicitWidth: 38
-                        implicitHeight: 34
-                        radius: 10
-                        color: pwrMouse.containsMouse ? Theme.glassTileHover : Theme.glassTile
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "⏻"
-                            color: pwrMouse.containsMouse ? Theme.dangerMuted : Theme.fgSecondary
-                            font.family: Theme.fontIcon
-                            font.pixelSize: 14
-                        }
-
-                        MouseArea {
-                            id: pwrMouse
+                            id: pwrBtnM
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: shellState.togglePower()

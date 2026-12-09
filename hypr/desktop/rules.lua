@@ -75,7 +75,7 @@ hl.layer_rule({
 })
 hl.layer_rule({
     name = "rice-gnome-notch-blur",
-    match = { namespace = "^gnome-notch-(bar|popover|toast|cc|spotlight|power|osd)$" },
+    match = { namespace = "^gnome-notch-(bar|dynamic|cc|spotlight|power)$" },
     blur = true,
     ignore_alpha = 0.1,
 })

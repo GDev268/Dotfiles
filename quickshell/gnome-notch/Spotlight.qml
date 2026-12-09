@@ -15,16 +15,17 @@ PanelWindow {
     property bool showing: shellState.spotlightOpen
     property real animProgress: 0.0
     property string query: ""
+    property string activeTab: "apps" // "apps" | "era" | "run"
     property int selectedIndex: 0
     property var launchHistory: ({})
 
-    readonly property bool isCommandMode: query.trim().startsWith(">")
-    readonly property string commandText: isCommandMode ? query.trim().slice(1).trim() : ""
+    readonly property bool isCommandMode: activeTab === "run" || query.trim().startsWith(">")
+    readonly property string commandText: query.trim().startsWith(">") ? query.trim().slice(1).trim() : query.trim()
 
-    // Safe inline calculator (only numbers, operators, parens, spaces)
     readonly property string calcResult: {
+        if (activeTab !== "apps") return "";
         const raw = query.trim();
-        if (raw.length < 2 || isCommandMode) return "";
+        if (raw.length < 2 || raw.startsWith(">")) return "";
         if (!/^[0-9+\-*/().%\s^]+$/.test(raw)) return "";
         if (!/[+\-*/%^]/.test(raw)) return "";
         try {
@@ -39,19 +40,13 @@ PanelWindow {
 
     function fuzzyScore(needle: string, haystack: string): int {
         if (!needle || !haystack) return -1;
-        let nIdx = 0;
-        let score = 0;
-        let consecutive = 0;
-        let prevBoundary = true;
-
+        let nIdx = 0, score = 0, consecutive = 0, prevBoundary = true;
         for (let hIdx = 0; hIdx < haystack.length && nIdx < needle.length; hIdx++) {
             const ch = haystack[hIdx];
             const isBoundary = (hIdx === 0 || prevBoundary);
             prevBoundary = (ch === " " || ch === "-" || ch === "_" || ch === ".");
-
             if (ch === needle[nIdx]) {
-                nIdx++;
-                consecutive++;
+                nIdx++; consecutive++;
                 score += 12 + (consecutive * 6) + (isBoundary ? 18 : 0);
             } else {
                 consecutive = 0;
@@ -87,7 +82,7 @@ PanelWindow {
     }
 
     readonly property var results: {
-        if (isCommandMode) return [];
+        if (activeTab !== "apps" || query.trim().startsWith(">")) return [];
         const q = query.trim().toLowerCase();
         const tokens = q.split(/\s+/).filter(t => t.length > 0);
         const apps = DesktopEntries.applications.values;
@@ -110,44 +105,41 @@ PanelWindow {
             }
 
             let score = -1;
-            if (name === q) {
-                score = 1000;
-            } else if (name.startsWith(q)) {
-                score = 820 - (name.length - q.length);
-            } else if (acronymOf(name).startsWith(q) && q.length >= 2) {
-                score = 740;
-            } else if (name.indexOf(q) !== -1) {
-                score = 620 - name.indexOf(q) * 2;
-            } else if (tokens.length > 1 && tokens.every(t => combined.indexOf(t) !== -1)) {
-                score = 520;
-            } else {
+            if (name === q) score = 1000;
+            else if (name.startsWith(q)) score = 820 - (name.length - q.length);
+            else if (acronymOf(name).startsWith(q) && q.length >= 2) score = 740;
+            else if (name.indexOf(q) !== -1) score = 620 - name.indexOf(q) * 2;
+            else if (tokens.length > 1 && tokens.every(t => combined.indexOf(t) !== -1)) score = 520;
+            else {
                 const fName = fuzzyScore(q, name);
-                if (fName > 0) {
-                    score = 360 + fName;
-                } else if (generic.indexOf(q) !== -1 || id.indexOf(q) !== -1) {
-                    score = 320;
-                } else if (comment.indexOf(q) !== -1 || execStr.indexOf(q) !== -1) {
-                    score = 220;
-                } else {
+                if (fName > 0) score = 360 + fName;
+                else if (generic.indexOf(q) !== -1 || id.indexOf(q) !== -1) score = 320;
+                else if (comment.indexOf(q) !== -1 || execStr.indexOf(q) !== -1) score = 220;
+                else {
                     const fComb = fuzzyScore(q, generic + " " + id);
                     if (fComb > 0) score = 150 + fComb;
                 }
             }
 
-            if (score > 0) {
-                scored.push({ score: score + boost, app: app });
-            }
+            if (score > 0) scored.push({ score: score + boost, app: app });
         }
 
         scored.sort((a, b) => {
             if (b.score !== a.score) return b.score - a.score;
             return (a.app.name || "").localeCompare(b.app.name || "");
         });
-
-        return scored.slice(0, 8).map(item => item.app);
+        return scored.slice(0, 7).map(item => item.app);
     }
 
+    readonly property var eraOptions: [
+        { id: "auto", name: "Auto Workflow Warp", desc: "Adapts automatically to Coding, Browsing & Leisure" },
+        { id: "past", name: "Past · Warm Analog", desc: "Deep warm charcoal (#0E0D0C) · Champagne sand" },
+        { id: "present", name: "Present · Stardust Night", desc: "Frosted graphite (#0B0C0E) · Cool steel silver" },
+        { id: "future", name: "Future · Good Future OLED", desc: "Pure carbon (#07080A) · Machined silver" }
+    ]
+
     onQueryChanged: selectedIndex = 0
+    onActiveTabChanged: selectedIndex = 0
 
     FileView {
         id: historyFile
@@ -159,9 +151,7 @@ PanelWindow {
         onLoaded: {
             try {
                 const parsed = JSON.parse(historyFile.text() || "{}");
-                if (parsed && typeof parsed === "object") {
-                    root.launchHistory = parsed;
-                }
+                if (parsed && typeof parsed === "object") root.launchHistory = parsed;
             } catch (e) {}
         }
     }
@@ -175,13 +165,18 @@ PanelWindow {
     WlrLayershell.namespace: "gnome-notch-spotlight"
     WlrLayershell.keyboardFocus: shellState.spotlightOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    implicitWidth: 568
+    implicitWidth: 604
     implicitHeight: spotCol.implicitHeight + 40
 
     function launchSelected(): void {
+        if (activeTab === "era") {
+            Theme.setEraMode(eraOptions[selectedIndex].id);
+            shellState.spotlightOpen = false;
+            return;
+        }
         if (isCommandMode) {
             if (commandText.length > 0) {
-                Quickshell.execDetached(["bash", "-lc", commandText]);
+                Quickshell.execDetached(["alacritty", "-e", "bash", "-ic", commandText + "; echo; read -n 1 -s -r -p 'Press any key to close...'"]);
                 shellState.spotlightOpen = false;
             }
             return;
@@ -194,7 +189,11 @@ PanelWindow {
         if (results.length > 0 && selectedIndex >= 0 && selectedIndex < results.length) {
             const app = results[selectedIndex];
             recordLaunch(app.id || app.name || "");
-            app.execute();
+            if (app.runInTerminal && app.command && app.command.length > 0) {
+                Quickshell.execDetached(["alacritty", "-e"].concat(app.command));
+            } else {
+                app.execute();
+            }
             shellState.spotlightOpen = false;
         }
     }
@@ -204,6 +203,7 @@ PanelWindow {
         function onSpotlightOpenChanged(): void {
             if (shellState.spotlightOpen) {
                 root.showing = true;
+                root.activeTab = "apps";
                 root.query = "";
                 root.selectedIndex = 0;
                 searchInput.text = "";
@@ -215,29 +215,11 @@ PanelWindow {
         }
     }
 
-    NumberAnimation {
-        id: openAnim
-        target: root
-        property: "animProgress"
-        to: 1.0
-        duration: Theme.animNormal
-        easing.type: Easing.OutCubic
-    }
-
+    NumberAnimation { id: openAnim; target: root; property: "animProgress"; to: 1.0; duration: Theme.animNormal; easing.type: Easing.OutCubic }
     SequentialAnimation {
         id: closeAnim
-        NumberAnimation {
-            target: root
-            property: "animProgress"
-            to: 0.0
-            duration: Theme.animClose
-            easing.type: Easing.InCubic
-        }
-        ScriptAction {
-            script: {
-                if (!shellState.spotlightOpen) root.showing = false;
-            }
-        }
+        NumberAnimation { target: root; property: "animProgress"; to: 0.0; duration: Theme.animClose; easing.type: Easing.InCubic }
+        ScriptAction { script: { if (!shellState.spotlightOpen) root.showing = false; } }
     }
 
     HyprlandFocusGrab {
@@ -248,12 +230,13 @@ PanelWindow {
 
     Rectangle {
         anchors.centerIn: parent
-        width: 556
-        height: spotCol.implicitHeight + 28
-        radius: 22
-        color: Theme.glassSurface
+        width: 592
+        height: spotCol.implicitHeight + 32
+        radius: 16
+        color: Theme.surfaceBg
         opacity: root.animProgress
-        scale: 0.95 + 0.05 * root.animProgress
+        scale: 0.96 + 0.04 * root.animProgress
+        Behavior on color { ColorAnimation { duration: Theme.animEra } }
 
         ColumnLayout {
             id: spotCol
@@ -261,80 +244,76 @@ PanelWindow {
                 left: parent.left
                 right: parent.right
                 top: parent.top
-                margins: 14
+                margins: 16
             }
-            spacing: 10
+            spacing: 12
 
-            // Search bar
+            // Editorial header + mode tabs
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 6
-                Layout.rightMargin: 6
-                spacing: 12
+                spacing: 8
+
+                Rectangle {
+                    width: 6; height: 6; radius: 3
+                    color: Theme.accent
+                }
 
                 Text {
-                    text: root.isCommandMode ? "󰆍" : (root.calcResult.length > 0 ? "󰃬" : "󰍉")
+                    text: "LITTLE PLANET // LAUNCHER"
                     color: Theme.fgSecondary
-                    font.family: Theme.fontIcon
-                    font.pixelSize: 18
+                    font.family: Theme.fontMono
+                    font.pixelSize: 10
+                    font.letterSpacing: 1.4
                 }
 
-                TextInput {
-                    id: searchInput
-                    Layout.fillWidth: true
-                    color: Theme.fgPrimary
-                    selectionColor: Theme.glassActive
-                    selectedTextColor: Theme.fgPrimary
-                    font.family: Theme.fontUi
-                    font.pixelSize: 17
-                    font.weight: Font.Normal
-                    clip: true
-                    onTextChanged: root.query = text
+                Item { Layout.fillWidth: true }
 
-                    Keys.onEscapePressed: shellState.spotlightOpen = false
-                    Keys.onReturnPressed: root.launchSelected()
-                    Keys.onEnterPressed: root.launchSelected()
-                    Keys.onDownPressed: {
-                        if (root.results.length > 0) {
-                            root.selectedIndex = (root.selectedIndex + 1) % root.results.length;
+                Row {
+                    spacing: 4
+                    Repeater {
+                        model: [
+                            { id: "apps", label: "APPS" },
+                            { id: "era", label: "ERA" },
+                            { id: "run", label: "RUN" }
+                        ]
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool isTab: root.activeTab === modelData.id
+                            implicitWidth: tabTxt.implicitWidth + 14
+                            implicitHeight: 22
+                            radius: 7
+                            color: isTab ? Theme.accent : (tabM.containsMouse ? Theme.hoverBg : Theme.tileBg)
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Text {
+                                id: tabTxt
+                                anchors.centerIn: parent
+                                text: modelData.label
+                                color: isTab ? Theme.accentInk : Theme.fgSecondary
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                font.weight: isTab ? Font.Bold : Font.Normal
+                            }
+                            MouseArea {
+                                id: tabM
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    root.activeTab = modelData.id;
+                                    searchInput.forceActiveFocus();
+                                }
+                            }
                         }
-                    }
-                    Keys.onUpPressed: {
-                        if (root.results.length > 0) {
-                            root.selectedIndex = (root.selectedIndex - 1 + root.results.length) % root.results.length;
-                        }
-                    }
-                    Keys.onTabPressed: {
-                        if (root.results.length > 0) {
-                            root.selectedIndex = (root.selectedIndex + 1) % root.results.length;
-                        }
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: searchInput.text.length === 0
-                        text: "Search apps, math, or > command..."
-                        color: Theme.fgMuted
-                        font.family: Theme.fontUi
-                        font.pixelSize: 16
                     }
                 }
             }
 
+            // Search input
             Rectangle {
-                visible: root.results.length > 0 || root.isCommandMode || root.calcResult.length > 0
+                visible: root.activeTab !== "era"
                 Layout.fillWidth: true
-                implicitHeight: 1
-                color: Theme.hairline
-            }
-
-            // Inline calculator result row
-            Rectangle {
-                visible: root.calcResult.length > 0
-                Layout.fillWidth: true
-                implicitHeight: 44
-                radius: 12
-                color: Theme.glassActive
+                implicitHeight: 42
+                radius: 10
+                color: Theme.tileBg
 
                 RowLayout {
                     anchors {
@@ -345,29 +324,65 @@ PanelWindow {
                     spacing: 10
 
                     Text {
-                        text: "="
-                        color: Theme.fgSecondary
-                        font.family: Theme.fontUi
+                        text: root.isCommandMode ? "󰆍" : (root.calcResult.length > 0 ? "󰃬" : "󰍉")
+                        color: Theme.accent
+                        font.family: Theme.fontIcon
                         font.pixelSize: 16
-                        font.weight: Font.DemiBold
                     }
 
-                    Text {
+                    TextInput {
+                        id: searchInput
                         Layout.fillWidth: true
-                        text: root.calcResult
                         color: Theme.fgPrimary
+                        selectionColor: Theme.activeBg
+                        selectedTextColor: Theme.fgPrimary
                         font.family: Theme.fontUi
                         font.pixelSize: 16
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                    }
+                        clip: true
+                        onTextChanged: root.query = text
 
-                    Text {
-                        text: "Copy"
-                        color: Theme.fgMuted
-                        font.family: Theme.fontUi
-                        font.pixelSize: 11
+                        Keys.onEscapePressed: shellState.spotlightOpen = false
+                        Keys.onReturnPressed: root.launchSelected()
+                        Keys.onEnterPressed: root.launchSelected()
+                        Keys.onDownPressed: {
+                            const maxLen = root.activeTab === "era" ? root.eraOptions.length : root.results.length;
+                            if (maxLen > 0) root.selectedIndex = (root.selectedIndex + 1) % maxLen;
+                        }
+                        Keys.onUpPressed: {
+                            const maxLen = root.activeTab === "era" ? root.eraOptions.length : root.results.length;
+                            if (maxLen > 0) root.selectedIndex = (root.selectedIndex - 1 + maxLen) % maxLen;
+                        }
+                        Keys.onTabPressed: {
+                            const tabs = ["apps", "era", "run"];
+                            root.activeTab = tabs[(tabs.indexOf(root.activeTab) + 1) % tabs.length];
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: searchInput.text.length === 0
+                            text: root.activeTab === "run" ? "Run shell command..." : "Search apps, math, or > command..."
+                            color: Theme.fgMuted
+                            font.family: Theme.fontUi
+                            font.pixelSize: 15
+                        }
                     }
+                }
+            }
+
+            // Inline calculator result
+            Rectangle {
+                visible: root.calcResult.length > 0
+                Layout.fillWidth: true
+                implicitHeight: 42
+                radius: 10
+                color: Theme.accentSoft
+
+                RowLayout {
+                    anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
+                    spacing: 10
+                    Text { text: "="; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: 15; font.weight: Font.Bold }
+                    Text { Layout.fillWidth: true; text: root.calcResult; color: Theme.fgPrimary; font.family: Theme.fontMono; font.pixelSize: 15; font.weight: Font.Bold }
+                    Text { text: "COPY [⏎]"; color: Theme.fgSecondary; font.family: Theme.fontMono; font.pixelSize: 9 }
                 }
 
                 MouseArea {
@@ -383,55 +398,46 @@ PanelWindow {
             Rectangle {
                 visible: root.isCommandMode
                 Layout.fillWidth: true
-                implicitHeight: 44
-                radius: 12
-                color: Theme.glassActive
+                implicitHeight: 42
+                radius: 10
+                color: Theme.activeBg
 
                 RowLayout {
-                    anchors {
-                        fill: parent
-                        leftMargin: 12
-                        rightMargin: 12
-                    }
+                    anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
                     spacing: 10
-
-                    Text {
-                        text: "󰆍"
-                        color: Theme.frost
-                        font.family: Theme.fontIcon
-                        font.pixelSize: 15
-                    }
-
+                    Text { text: "󰆍"; color: Theme.accent; font.family: Theme.fontIcon; font.pixelSize: 14 }
                     Text {
                         Layout.fillWidth: true
-                        text: root.commandText.length > 0 ? "Run: " + root.commandText : "Type a shell command..."
+                        text: root.commandText.length > 0 ? root.commandText : "Type a command and press Enter"
                         color: Theme.fgPrimary
-                        font.family: Theme.fontUi
-                        font.pixelSize: 13
+                        font.family: Theme.fontMono
+                        font.pixelSize: 12
                         elide: Text.ElideRight
                     }
                 }
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: root.launchSelected()
-                }
+                MouseArea { anchors.fill: parent; onClicked: root.launchSelected() }
             }
 
-            // Results list with smoothly lerped selection pill
+            // Apps Results List
             Item {
-                visible: !root.isCommandMode && root.results.length > 0
+                visible: root.activeTab === "apps" && !root.isCommandMode && root.results.length > 0
                 Layout.fillWidth: true
                 implicitHeight: root.results.length * 44
 
+                // Sliding selection background + 2px vertical accent edge
                 Rectangle {
                     width: parent.width
                     height: 40
-                    radius: 12
-                    color: Theme.glassActive
+                    radius: 10
+                    color: Theme.activeBg
                     y: root.selectedIndex * 44 + 2
-
                     Behavior on y { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+
+                    Rectangle {
+                        anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 3 }
+                        width: 2; height: 20; radius: 1
+                        color: Theme.accent
+                    }
                 }
 
                 Column {
@@ -448,15 +454,11 @@ PanelWindow {
                             height: 40
 
                             RowLayout {
-                                anchors {
-                                    fill: parent
-                                    leftMargin: 10
-                                    rightMargin: 10
-                                }
+                                anchors { fill: parent; leftMargin: 14; rightMargin: 12 }
                                 spacing: 11
 
                                 IconImage {
-                                    implicitSize: 24
+                                    implicitSize: 22
                                     source: modelData.icon ? Quickshell.iconPath(modelData.icon, "application-x-executable") : ""
                                     asynchronous: true
                                 }
@@ -491,6 +493,91 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 onEntered: root.selectedIndex = index
+                                onClicked: { root.selectedIndex = index; root.launchSelected(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Era Picker List (when ERA tab active)
+            Item {
+                visible: root.activeTab === "era"
+                Layout.fillWidth: true
+                implicitHeight: root.eraOptions.length * 46
+
+                Rectangle {
+                    width: parent.width
+                    height: 42
+                    radius: 10
+                    color: Theme.activeBg
+                    y: root.selectedIndex * 46 + 2
+                    Behavior on y { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+
+                    Rectangle {
+                        anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 3 }
+                        width: 2; height: 22; radius: 1
+                        color: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: parent.width
+                    spacing: 4
+
+                    Repeater {
+                        model: root.eraOptions
+
+                        delegate: Item {
+                            required property var modelData
+                            required property int index
+                            readonly property bool isActiveEra: (modelData.id === "auto" && Theme.autoEra)
+                                || (!Theme.autoEra && Theme.manualEra === modelData.id)
+
+                            width: parent.width
+                            height: 42
+
+                            RowLayout {
+                                anchors { fill: parent; leftMargin: 14; rightMargin: 14 }
+                                spacing: 10
+
+                                Rectangle {
+                                    width: 6; height: 6; radius: 3
+                                    color: isActiveEra ? Theme.accent : Theme.fgMuted
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    Text {
+                                        text: modelData.name
+                                        color: Theme.fgPrimary
+                                        font.family: Theme.fontUi
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Text {
+                                        text: modelData.desc
+                                        color: Theme.fgSecondary
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 9
+                                    }
+                                }
+
+                                Text {
+                                    visible: isActiveEra
+                                    text: "ACTIVE"
+                                    color: Theme.accent
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
+                                    font.weight: Font.Bold
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onEntered: root.selectedIndex = index
                                 onClicked: {
                                     root.selectedIndex = index;
                                     root.launchSelected();
@@ -498,6 +585,18 @@ PanelWindow {
                             }
                         }
                     }
+                }
+            }
+
+            // Quiet keyboard footer
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    text: "[TAB] MODE   [↑↓] SELECT   [⏎] LAUNCH   [ESC] CLOSE"
+                    color: Theme.fgMuted
+                    font.family: Theme.fontMono
+                    font.pixelSize: 9
+                    font.letterSpacing: 0.8
                 }
             }
         }

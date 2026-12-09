@@ -155,6 +155,7 @@ Item {
             const entry = {
                 id: notification.id,
                 notif: notification,
+                timeoutMs: timeoutMs,
                 expiresAt: Date.now() + timeoutMs,
                 remainingMs: timeoutMs,
                 hovered: false

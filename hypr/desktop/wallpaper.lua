@@ -1,7 +1,5 @@
--- Wallpapers matched to each panel's native resolution.
--- QHD (DP-1) -> 2560x1440, FHD (HDMI-A-1) -> 1920x1080.
+-- Solid era-shifting canvas is driven by Quickshell (WallpaperLayer.qml).
+-- Original Wall1.png / Wall2.png remain untouched on disk.
 hl.on("hyprland.start", function()
-    hl.exec_cmd("pgrep -x hyprpaper >/dev/null || hyprpaper")
-    hl.exec_cmd("sleep 1 && hyprctl hyprpaper wallpaper \"DP-1,/home/gpc/Imagens/Wallpapers/Wall1.png\"")
-    hl.exec_cmd("sleep 1 && hyprctl hyprpaper wallpaper \"HDMI-A-1,/home/gpc/Imagens/Wallpapers/Wall2.png\"")
+    hl.exec_cmd("pkill -x hyprpaper || true")
 end)
