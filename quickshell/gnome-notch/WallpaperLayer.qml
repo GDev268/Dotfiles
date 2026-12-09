@@ -1,30 +1,44 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 PanelWindow {
     id: wall
 
     required property var modelData
 
-    property real targetParallaxX: 0.0
-    property real targetParallaxY: 0.0
-    property real parallaxX: targetParallaxX
-    property real parallaxY: targetParallaxY
-
-    Behavior on parallaxX { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
-    Behavior on parallaxY { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
-
-    function eraWallpaperColor(era: string): color {
-        if (era === "past") return "#1E1812";
-        if (era === "future") return "#141224";
-        return "#101928";
+    readonly property var hyprMonitor: Hyprland.monitorFor(modelData)
+    readonly property bool isEmptyWorkspace: {
+        if (!hyprMonitor || !hyprMonitor.activeWorkspace) return true;
+        const tops = hyprMonitor.activeWorkspace.toplevels.values;
+        return !tops || tops.length === 0;
     }
 
-    function eraAssetUrl(era: string): url {
-        if (era === "past") return Qt.resolvedUrl("assets/planet-past.png");
-        if (era === "future") return Qt.resolvedUrl("assets/planet-future.png");
-        return Qt.resolvedUrl("assets/planet-present.png");
+    function eraIndex(era: string): real {
+        if (era === "past") return 0.0;
+        if (era === "future") return 2.0;
+        return 1.0;
+    }
+
+    property real targetMouseX: 0.5
+    property real targetMouseY: 0.5
+    property real smoothMouseX: targetMouseX
+    property real smoothMouseY: targetMouseY
+    property real animTime: 0.0
+
+    Behavior on smoothMouseX { NumberAnimation { duration: 480; easing.type: Easing.OutCubic } }
+    Behavior on smoothMouseY { NumberAnimation { duration: 480; easing.type: Easing.OutCubic } }
+
+    // 30fps breathing clock — only runs when desktop is visible (0% GPU while working/gaming)
+    Timer {
+        interval: 33
+        repeat: true
+        running: wall.isEmptyWorkspace
+        onTriggered: {
+            wall.animTime += 0.033;
+            if (wall.animTime > 6283.18) wall.animTime = 0.0;
+        }
     }
 
     screen: modelData
@@ -50,82 +64,22 @@ PanelWindow {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onPointChanged: {
                 if (rootStage.width <= 0 || rootStage.height <= 0) return;
-                const nx = (point.position.x / rootStage.width) - 0.5;
-                const ny = (point.position.y / rootStage.height) - 0.5;
-                wall.targetParallaxX = -nx * 16;
-                wall.targetParallaxY = -ny * 10;
+                wall.targetMouseX = Math.max(0.0, Math.min(1.0, point.position.x / rootStage.width));
+                wall.targetMouseY = Math.max(0.0, Math.min(1.0, point.position.y / rootStage.height));
             }
         }
 
-        // Base (previous) era
-        Item {
+        ShaderEffect {
             anchors.fill: parent
-            z: 0
+            fragmentShader: Qt.resolvedUrl("assets/little_planet.frag.qsb")
 
-            Rectangle {
-                anchors.fill: parent
-                color: wall.eraWallpaperColor(Theme.prevEra)
-            }
-
-            Image {
-                width: rootStage.width + 32
-                height: rootStage.height + 24
-                x: -16 + wall.parallaxX
-                y: -12 + wall.parallaxY
-                source: wall.eraAssetUrl(Theme.prevEra)
-                fillMode: Image.PreserveAspectFit
-                smooth: true
-                mipmap: true
-                cache: true
-            }
-        }
-
-        // Clipped left-to-right slider reveal for the active era (phase-locked to Theme.wipeProgress)
-        Item {
-            id: wipeContainer
-            anchors {
-                top: parent.top
-                bottom: parent.bottom
-                left: parent.left
-            }
-            z: 1
-            width: Math.round(rootStage.width * Theme.wipeProgress)
-            clip: true
-
-            Item {
-                width: rootStage.width
-                height: rootStage.height
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: wall.eraWallpaperColor(Theme.activeEra)
-                }
-
-                Image {
-                    width: rootStage.width + 32
-                    height: rootStage.height + 24
-                    x: -16 + wall.parallaxX
-                    y: -12 + wall.parallaxY
-                    scale: 0.985 + 0.015 * Theme.wipeProgress
-                    source: wall.eraAssetUrl(Theme.activeEra)
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    mipmap: true
-                    cache: true
-                }
-            }
-        }
-
-        // Subtle 2px leading edge hairline during left-to-right wipe
-        Rectangle {
-            z: 2
-            x: Math.max(0, wipeContainer.width - 1)
-            y: 0
-            width: 2
-            height: parent.height
-            color: Theme.accent
-            opacity: Theme.wiping ? 0.26 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 160 } }
+            property vector2d uResolution: Qt.vector2d(width, height)
+            property vector2d uMouse: Qt.vector2d(wall.smoothMouseX, wall.smoothMouseY)
+            property real uTime: wall.animTime
+            property real uWipe: Theme.wipeProgress
+            property real uCurEra: wall.eraIndex(Theme.activeEra)
+            property real uPrevEra: wall.eraIndex(Theme.prevEra)
+            property real uWiping: Theme.wiping ? 1.0 : 0.0
         }
     }
 }
