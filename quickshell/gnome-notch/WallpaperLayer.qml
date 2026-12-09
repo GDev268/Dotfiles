@@ -22,7 +22,7 @@ PanelWindow {
 
     Behavior on smoothMouseX { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
     Behavior on smoothMouseY { NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
-    Behavior on hoverEnergy { NumberAnimation { duration: wall.hoveringPlanet ? 140 : 260; easing.type: Easing.OutExpo } }
+    Behavior on hoverEnergy { NumberAnimation { duration: wall.hoveringPlanet ? 160 : 240; easing.type: Easing.OutExpo } }
 
     function isPointOnPlanetOrChain(px: real, py: real, w: real, h: real): bool {
         if (w <= 0 || h <= 0) return false;
@@ -80,7 +80,7 @@ PanelWindow {
 
         ShaderEffect {
             anchors.fill: parent
-            fragmentShader: Qt.resolvedUrl("assets/little_planet_v7.frag.qsb")
+            fragmentShader: Qt.resolvedUrl("assets/little_planet_v8.frag.qsb")
 
             property vector2d uResolution: Qt.vector2d(width, height)
             property vector2d uMouse: Qt.vector2d(wall.smoothMouseX, wall.smoothMouseY)
