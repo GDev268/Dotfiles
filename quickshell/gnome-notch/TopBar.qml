@@ -252,8 +252,28 @@ PanelWindow {
         bottomRightRadius: 0
         color: Theme.deepBg
 
-        readonly property bool expanded: rightHover.hovered || shellState.controlCenterOpen
+        property bool eraPeeking: false
+        readonly property bool expanded: rightHover.hovered || shellState.controlCenterOpen || eraPeeking
         implicitWidth: rightRow.implicitWidth + 24
+
+        Timer {
+            id: eraPeekTimer
+            interval: 1400
+            repeat: false
+            onTriggered: rightNotch.eraPeeking = false
+        }
+
+        Connections {
+            target: Theme
+            function onActiveEraChanged(): void {
+                rightNotch.eraPeeking = true;
+                eraPeekTimer.restart();
+            }
+            function onAutoEraChanged(): void {
+                rightNotch.eraPeeking = true;
+                eraPeekTimer.restart();
+            }
+        }
 
         Behavior on implicitWidth { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         Behavior on color { ColorAnimation { duration: Theme.animEra } }

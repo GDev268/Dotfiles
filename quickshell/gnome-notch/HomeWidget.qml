@@ -115,10 +115,40 @@ PanelWindow {
                     }
                 }
 
-                // Wide-tracked Space Mono kicker centered
+                // Wide-tracked Space Mono kicker centered (discrete slide-in on era change)
                 Row {
+                    id: kickerRow
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
+                    property real shiftX: 0
+                    transform: Translate { x: kickerRow.shiftX }
+
+                    ParallelAnimation {
+                        id: kickerEraAnim
+                        NumberAnimation {
+                            target: kickerRow
+                            property: "shiftX"
+                            from: -8
+                            to: 0
+                            duration: 420
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: kickerRow
+                            property: "opacity"
+                            from: 0.45
+                            to: 1.0
+                            duration: 380
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Connections {
+                        target: Theme
+                        function onActiveEraChanged(): void {
+                            if (home.isEmptyWorkspace) kickerEraAnim.restart();
+                        }
+                    }
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
