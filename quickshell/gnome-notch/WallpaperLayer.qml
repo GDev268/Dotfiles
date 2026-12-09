@@ -1,19 +1,11 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 
 PanelWindow {
     id: wall
 
     required property var modelData
-
-    readonly property var hyprMonitor: Hyprland.monitorFor(modelData)
-    readonly property bool isEmptyWorkspace: {
-        if (!hyprMonitor || !hyprMonitor.activeWorkspace) return true;
-        const tops = hyprMonitor.activeWorkspace.toplevels.values;
-        return !tops || tops.length === 0;
-    }
 
     function eraIndex(era: string): real {
         if (era === "past") return 0.0;
@@ -25,20 +17,18 @@ PanelWindow {
     property real targetMouseY: 0.5
     property real smoothMouseX: targetMouseX
     property real smoothMouseY: targetMouseY
-    property real animTime: 0.0
+    property real targetHoverEnergy: 0.0
+    property real hoverEnergy: targetHoverEnergy
 
-    Behavior on smoothMouseX { NumberAnimation { duration: 480; easing.type: Easing.OutCubic } }
-    Behavior on smoothMouseY { NumberAnimation { duration: 480; easing.type: Easing.OutCubic } }
+    Behavior on smoothMouseX { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    Behavior on smoothMouseY { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    Behavior on hoverEnergy { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
 
-    // 30fps breathing clock — only runs when desktop is visible (0% GPU while working/gaming)
     Timer {
-        interval: 33
-        repeat: true
-        running: wall.isEmptyWorkspace
-        onTriggered: {
-            wall.animTime += 0.033;
-            if (wall.animTime > 6283.18) wall.animTime = 0.0;
-        }
+        id: hoverSettleTimer
+        interval: 900
+        repeat: false
+        onTriggered: wall.targetHoverEnergy = 0.0
     }
 
     screen: modelData
@@ -62,20 +52,28 @@ PanelWindow {
 
         HoverHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onHoveredChanged: {
+                if (!hovered) {
+                    hoverSettleTimer.stop();
+                    wall.targetHoverEnergy = 0.0;
+                }
+            }
             onPointChanged: {
                 if (rootStage.width <= 0 || rootStage.height <= 0) return;
                 wall.targetMouseX = Math.max(0.0, Math.min(1.0, point.position.x / rootStage.width));
                 wall.targetMouseY = Math.max(0.0, Math.min(1.0, point.position.y / rootStage.height));
+                wall.targetHoverEnergy = 1.0;
+                hoverSettleTimer.restart();
             }
         }
 
         ShaderEffect {
             anchors.fill: parent
-            fragmentShader: Qt.resolvedUrl("assets/little_planet_v3.frag.qsb")
+            fragmentShader: Qt.resolvedUrl("assets/little_planet_v4.frag.qsb")
 
             property vector2d uResolution: Qt.vector2d(width, height)
             property vector2d uMouse: Qt.vector2d(wall.smoothMouseX, wall.smoothMouseY)
-            property real uTime: wall.animTime
+            property real uHoverEnergy: wall.hoverEnergy
             property real uWipe: Theme.wipeProgress
             property real uCurEra: wall.eraIndex(Theme.activeEra)
             property real uPrevEra: wall.eraIndex(Theme.prevEra)
