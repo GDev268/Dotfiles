@@ -176,11 +176,6 @@ ShellRoot {
     property string activeWindowClass: ""
     property string activeWindowTitle: ""
 
-    SystemClock {
-        id: workflowClock
-        precision: SystemClock.Minutes
-    }
-
     function computeDesiredEra(): string {
         if (pomoTimer.running) {
             return pomoTimer.mode === "break" ? "past" : "future";
@@ -198,10 +193,6 @@ ShellRoot {
             return "future";
         }
         if (cls.match(/steam|gamescope|wine|lutris|heroic|retroarch|es-de|pcsx2|rpcs3|ryujinx|cemu|duckstation|azahar|shadps4|vita3k|xenia|discord|vesktop|spotify|mpv|vlc|obsidian|zathura|okular|evince/)) {
-            return "past";
-        }
-        const hr = workflowClock.date.getHours();
-        if (hr >= 19 || hr < 6) {
             return "past";
         }
         return "present";
