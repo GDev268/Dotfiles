@@ -223,32 +223,21 @@ vec3 renderEra(vec2 fragPx, float era, vec2 center, float R, float stepPx, vec2 
         float density = 0.0;
         float topShade = 0.0;
         if (era > 1.5) {
-            vec4 c0 = vec4(-1.10,  0.04, 0.26, 0.34);
-            vec4 c1 = vec4(-0.78, -0.74, 0.23, 0.16);
-            vec4 c2 = vec4( 0.68, -0.82, 0.28, 0.14);
-            vec4 c3 = vec4( 1.18, -0.04, 0.18, 0.36);
-            vec4 c4 = vec4( 0.56,  0.44, 0.32, 0.16);
-            vec4 c5 = vec4(-0.34,  0.88, 0.25, 0.14);
-            vec4 clouds[6] = vec4[6](c0, c1, c2, c3, c4, c5);
-            for (int i = 0; i < 6; i++) {
-                vec2 d = (n - clouds[i].xy) / clouds[i].zw;
-                float cd = length(d) + 0.16 * sin(n.x * 11.0 + n.y * 9.0);
-                if (cd < 1.0) {
-                    float dv = 1.0 - cd;
-                    if (dv > density) { density = dv; topShade = clamp(0.5 - d.y * 0.5, 0.0, 1.0); }
-                }
-            }
+            float wob = 0.16 * sin(n.x * 11.0 + n.y * 9.0);
+            vec2 d; float cd; float dv;
+            d = (n - vec2(-1.10,  0.04)) / vec2(0.26, 0.34); cd = length(d) + wob; if (cd < 1.0) { dv = 1.0 - cd; if (dv > density) { density = dv; topShade = clamp(0.5 - d.y * 0.5, 0.0, 1.0); } }
+            d = (n - vec2(-0.78, -0.74)) / vec2(0.23, 0.16); cd = length(d) + wob; if (cd < 1.0) { dv = 1.0 - cd; if (dv > density) { density = dv; topShade = clamp(0.5 - d.y * 0.5, 0.0, 1.0); } }
+            d = (n - vec2( 0.68, -0.82)) / vec2(0.28, 0.14); cd = length(d) + wob; if (cd < 1.0) { dv = 1.0 - cd; if (dv > density) { density = dv; topShade = clamp(0.5 - d.y * 0.5, 0.0, 1.0); } }
+            d = (n - vec2( 1.18, -0.04)) / vec2(0.18, 0.36); cd = length(d) + wob; if (cd < 1.0) { dv = 1.0 - cd; if (dv > density) { density = dv; topShade = clamp(0.5 - d.y * 0.5, 0.0, 1.0); } }
+            d = (n - vec2( 0.56,  0.44)) / vec2(0.32, 0.16); cd = length(d) + wob; if (cd < 1.0) { dv = 1.0 - cd; if (dv > density) { density = dv; topShade = clamp(0.5 - d.y * 0.5, 0.0, 1.0); } }
+            d = (n - vec2(-0.34,  0.88)) / vec2(0.25, 0.14); cd = length(d) + wob; if (cd < 1.0) { dv = 1.0 - cd; if (dv > density) { density = dv; topShade = clamp(0.5 - d.y * 0.5, 0.0, 1.0); } }
         } else {
-            vec4 c0 = vec4(-1.24, -0.22, 0.38, 0.11);
-            vec4 c1 = vec4( 1.20, -0.34, 0.34, 0.10);
-            vec4 c2 = vec4(-0.98,  0.52, 0.32, 0.10);
-            vec4 c3 = vec4( 1.06,  0.36, 0.36, 0.11);
-            vec4 clouds[4] = vec4[4](c0, c1, c2, c3);
-            for (int i = 0; i < 4; i++) {
-                vec2 d = (n - clouds[i].xy) / clouds[i].zw;
-                float cd = length(d) + 0.08 * cos(n.x * 7.0);
-                if (cd < 1.0) density = max(density, 1.0 - cd);
-            }
+            float wob = 0.08 * cos(n.x * 7.0);
+            float cd;
+            cd = length((n - vec2(-1.24, -0.22)) / vec2(0.38, 0.11)) + wob; if (cd < 1.0) density = max(density, 1.0 - cd);
+            cd = length((n - vec2( 1.20, -0.34)) / vec2(0.34, 0.10)) + wob; if (cd < 1.0) density = max(density, 1.0 - cd);
+            cd = length((n - vec2(-0.98,  0.52)) / vec2(0.32, 0.10)) + wob; if (cd < 1.0) density = max(density, 1.0 - cd);
+            cd = length((n - vec2( 1.06,  0.36)) / vec2(0.36, 0.11)) + wob; if (cd < 1.0) density = max(density, 1.0 - cd);
         }
 
         if (density > 0.12) {
